@@ -23,6 +23,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 from scipy.fft import dct
+from scipy.io import wavfile
 from scipy.signal import resample_poly, stft
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, classification_report
 from sklearn.model_selection import train_test_split
@@ -69,19 +70,29 @@ def scan_dataset(data_dir: Path) -> list[tuple[str, str, Path]]:
 
 def audio_from_file(path: Path) -> np.ndarray:
     """Use ffmpeg so MP3, WAV, M4A and extensionless MP3/ID3 work the same."""
-    cmd = [
-        "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(path),
-        "-vn", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-acodec", "pcm_f32le", "pipe:1"
-    ]
-    try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90, check=False)
-    except FileNotFoundError as exc:
-        raise RuntimeError("ffmpeg was not found. Install FFmpeg and restart your terminal.") from exc
-    except subprocess.TimeoutExpired as exc:
-        raise ValueError(f"Audio conversion timed out: {path}") from exc
-    if proc.returncode != 0:
-        raise ValueError(f"Cannot decode {path}: {proc.stderr.decode(errors='replace')[-350:]}")
-    x = np.frombuffer(proc.stdout, dtype="<f4").astype(np.float64)
+    x = None
+    if path.suffix.lower() == ".wav":
+        try:
+            rate, samples = wavfile.read(path)
+            # Fast path matches FFmpeg's PCM16 mono conversion exactly.
+            if rate == SR and samples.ndim == 1 and samples.dtype == np.int16:
+                x = samples.astype(np.float64) / 32768.0
+        except (ValueError, OSError):
+            pass
+    if x is None:
+        cmd = [
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(path),
+            "-vn", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-acodec", "pcm_f32le", "pipe:1"
+        ]
+        try:
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15, check=False)
+        except FileNotFoundError as exc:
+            raise RuntimeError("ffmpeg was not found. Install FFmpeg and restart your terminal.") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError(f"Audio conversion timed out: {path}") from exc
+        if proc.returncode != 0:
+            raise ValueError(f"Cannot decode {path}: {proc.stderr.decode(errors='replace')[-350:]}")
+        x = np.frombuffer(proc.stdout, dtype="<f4").astype(np.float64)
     if x.size < int(SR * 0.15) or not np.all(np.isfinite(x)):
         raise ValueError(f"Too short, empty or invalid audio: {path}")
     x = trim_silence(x)

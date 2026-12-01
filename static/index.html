@@ -3,66 +3,46 @@
 
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-    <meta name="theme-color" content="#f5f4ef">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+    <meta name="theme-color" content="#0e0e0e">
     <title>ClefTalk</title>
     <style>
         :root {
-            font-family: system-ui, sans-serif;
-            color: #30362f;
-            background: #f5f4ef;
-            --accent: #46564b;
-            --muted: #686e65;
-            --line: #d1d4cb
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            --bg: #0e0e0e;
+            --panel: #171717;
+            --raise: #1f1f1f;
+            --line: #2c2c2c;
+            --text: #f2f2f2;
+            --muted: #8b8b8b;
+            --white: #fff;
+            --ease: cubic-bezier(.2, .8, .2, 1);
+            color: var(--text);
+            background: var(--bg)
         }
 
         * {
-            box-sizing: border-box
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent
         }
 
+        html,
         body {
-            margin: 0
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            overscroll-behavior: none;
+            -webkit-user-select: none;
+            user-select: none
         }
 
-        button {
-            font: inherit;
-            cursor: pointer;
-            border: 1px solid var(--line);
-            background: transparent;
-            color: inherit;
-            min-height: 48px;
-            padding: 12px 16px;
-            border-radius: 0
+        /* no visible scrollbars anywhere; touch swipe still works */
+        * {
+            scrollbar-width: none
         }
 
-        button:disabled {
-            opacity: .45;
-            cursor: default
-        }
-
-        button:focus-visible {
-            outline: 3px solid #82947c;
-            outline-offset: 3px
-        }
-
-        button.primary {
-            background: var(--accent);
-            color: white;
-            border-color: var(--accent)
-        }
-
-        main {
-            max-width: 640px;
-            margin: auto;
-            padding: 24px 22px
-        }
-
-        header,
-        .row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px
+        *::-webkit-scrollbar {
+            display: none
         }
 
         h1,
@@ -72,13 +52,14 @@
         }
 
         h1 {
-            font-size: 30px;
-            letter-spacing: -2px
+            font-size: 26px;
+            letter-spacing: -1.2px;
+            font-weight: 700
         }
 
         h2 {
-            font-size: 23px;
-            letter-spacing: -.7px
+            font-size: 19px;
+            letter-spacing: -.4px
         }
 
         .muted,
@@ -87,230 +68,1206 @@
             font-size: 13px
         }
 
-        header button {
-            padding: 10px;
-            width: 48px
+        button {
+            font: inherit;
+            color: inherit;
+            cursor: pointer;
+            background: var(--raise);
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            min-height: 48px;
+            padding: 10px 16px;
+            transition: transform .18s var(--ease), background .2s, border-color .2s, opacity .2s
         }
 
-        svg {
-            width: 24px;
-            height: 24px;
-            vertical-align: middle;
-            fill: none;
-            stroke: currentColor;
-            stroke-width: 1.7
+        button:active:not(:disabled) {
+            transform: scale(.95)
         }
 
-        .recorder {
-            text-align: center;
-            min-height: min(590px, 78dvh);
+        button:disabled {
+            opacity: .35;
+            cursor: default
+        }
+
+        button:focus-visible {
+            outline: 2px solid var(--white);
+            outline-offset: 3px
+        }
+
+        button.primary {
+            background: var(--white);
+            color: #000;
+            border-color: var(--white);
+            font-weight: 600
+        }
+
+        /* ---------- layout: recorder left, history right ---------- */
+        .app {
+            height: 100dvh;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 12px;
+            padding: max(12px, env(safe-area-inset-top)) 12px 12px;
+        }
+
+        .pane {
+            min-height: 0;
+            min-width: 0;
+            border: 1px solid var(--line);
+            border-radius: 20px;
+            background: var(--panel);
             display: flex;
-            flex-direction: column;
-            justify-content: center;
+            flex-direction: column
+        }
+
+        /* ---------- recorder ---------- */
+        .recorder {
             align-items: center;
-            gap: 14px;
-            padding: 40px 0
+            justify-content: space-between;
+            text-align: center;
+            padding: 16px 14px;
+            animation: rise .6s var(--ease) both
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px
+        }
+
+        #dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #555;
+            transition: background .3s
+        }
+
+        #dot.ok {
+            background: #cfcfcf;
+            animation: blink 2.4s ease-in-out infinite
+        }
+
+        #dot.live {
+            background: #fff;
+            animation: blink .6s ease-in-out infinite
+        }
+
+        #dot.busy {
+            background: #888;
+            animation: blink .3s ease-in-out infinite
+        }
+
+        .stage {
+            position: relative;
+            width: 150px;
+            height: 150px;
+            flex: none;
+            display: grid;
+            place-items: center
+        }
+
+        .stage::before,
+        .stage::after {
+            content: "";
+            position: absolute;
+            inset: 15px;
+            border-radius: 50%;
+            border: 1.5px solid #fff;
+            opacity: 0;
+            pointer-events: none
+        }
+
+        .stage.live::before {
+            animation: ring 1.6s ease-out infinite
+        }
+
+        .stage.live::after {
+            animation: ring 1.6s ease-out .8s infinite
         }
 
         #record {
-            width: 174px;
-            height: 156px;
+            width: 112px;
+            height: 112px;
+            min-height: 0;
+            padding: 0;
+            border-radius: 50%;
             display: grid;
             place-content: center;
-            gap: 12px;
+            gap: 4px;
+            justify-items: center;
             touch-action: none;
-            user-select: none;
-            -webkit-user-select: none;
-            margin: 12px 0
+            z-index: 1;
+            background: var(--raise);
+            border: 2px solid #4a4a4a;
+            animation: breathe 3.2s ease-in-out infinite
+        }
+
+        #record:disabled {
+            animation: none
         }
 
         #record svg {
-            width: 42px;
-            height: 42px;
-            margin: auto
+            width: 36px;
+            height: 36px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.7;
+            transition: transform .3s var(--ease)
+        }
+
+        #recordLabel {
+            font-size: 11px;
+            color: var(--muted);
+            transition: color .2s
+        }
+
+        #record:active:not(:disabled) {
+            transform: scale(.92)
         }
 
         #record.live {
-            background: #795b54;
-            border-color: #795b54
+            background: var(--white);
+            color: #000;
+            border-color: var(--white);
+            animation: none;
+            transform: scale(1.06)
+        }
+
+        #record.live svg {
+            animation: bob .6s ease-in-out infinite alternate
+        }
+
+        #record.live #recordLabel {
+            color: #333
+        }
+
+        .wave {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            height: 30px
+        }
+
+        .wave i {
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: #555;
+            transition: background .3s
+        }
+
+        .wave.live i {
+            background: #fff;
+            animation: bar .9s ease-in-out infinite alternate;
+            animation-delay: calc(var(--i) * -.11s)
+        }
+
+        .wave.live i:nth-child(3n) {
+            animation-duration: .6s
+        }
+
+        .wave.live i:nth-child(4n+1) {
+            animation-duration: 1.2s
         }
 
         #timer {
-            font-size: 24px;
-            font-variant-numeric: tabular-nums
+            font-size: 26px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: 1px
         }
 
         #actions {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 10px;
+            gap: 8px;
             width: 100%;
-            max-width: 390px
+            max-width: 330px;
+            animation: pop .35s var(--ease) both
         }
 
         #actions button {
-            min-height: 54px
+            min-height: 48px
         }
 
-        #history {
-            border-top: 1px solid var(--line);
-            padding: 24px 0
+        #error {
+            color: #d0d0d0;
+            font-size: 12px;
+            line-height: 1.4;
+            border: 1px solid #555;
+            border-radius: 10px;
+            padding: 6px 10px;
+            animation: shake .4s
+        }
+
+        .slot {
+            min-height: 52px;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px
+        }
+
+        /* ---------- history ---------- */
+        .historyPane {
+            animation: rise .6s .1s var(--ease) both
+        }
+
+        .historyPane>.row {
+            padding: 16px 16px 12px;
+            border-bottom: 1px solid var(--line)
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px
+        }
+
+        #entries {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+            touch-action: pan-y;
+            overscroll-behavior: contain;
+            -webkit-overflow-scrolling: touch;
+            padding: 4px 14px 14px
+        }
+
+        #entries>p {
+            padding: 20px 0;
+            text-align: center
         }
 
         .entry {
-            padding: 18px 0;
-            border-bottom: 1px solid var(--line)
+            padding: 14px 0;
+            border-bottom: 1px solid var(--line);
+            animation: slide .45s var(--ease) both;
+            animation-delay: calc(var(--i, 0) * 60ms)
         }
 
         .entry .row {
             align-items: flex-start
         }
 
-        .entry button {
-            min-width: 48px;
-            padding: 8px
+        .entry strong {
+            overflow-wrap: anywhere;
+            font-weight: 600;
+            line-height: 1.3
         }
 
-        .entry strong {
-            overflow-wrap: anywhere
+        .entry .ctl {
+            display: flex;
+            gap: 6px;
+            flex: none
+        }
+
+        .entry button {
+            min-width: 48px;
+            min-height: 44px;
+            padding: 6px 12px;
+            font-size: 14px
         }
 
         .entry audio {
             width: 100%;
             margin-top: 10px;
-            height: 40px
+            height: 36px;
+            filter: grayscale(1) invert(.92) contrast(.9)
         }
 
+        .fb {
+            margin-top: 6px
+        }
+
+        /* ---------- dialogs ---------- */
         dialog {
             border: 1px solid var(--line);
-            border-radius: 0;
-            background: #faf9f6;
-            color: inherit;
-            width: min(92%, 480px);
-            max-height: 88dvh;
-            padding: 24px
+            border-radius: 20px;
+            background: var(--panel);
+            color: var(--text);
+            width: min(92%, 440px);
+            max-height: 94dvh;
+            padding: 18px;
+            overflow: hidden
+        }
+
+        dialog[open] {
+            display: flex;
+            flex-direction: column;
+            animation: dlg .35s var(--ease)
         }
 
         dialog::backdrop {
-            background: #22282077
+            background: #000b;
+            backdrop-filter: blur(4px);
+            animation: fade .3s
+        }
+
+        #matches {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            touch-action: pan-y;
+            overscroll-behavior: contain;
+            margin: 8px 0
         }
 
         .candidate {
             display: block;
             width: 100%;
             text-align: left;
-            margin-top: 10px;
-            min-height: 65px
+            margin-top: 8px;
+            min-height: 58px;
+            animation: slide .4s var(--ease) both;
+            animation-delay: calc(var(--i) * 70ms)
         }
 
         .candidate[aria-pressed=true] {
-            background: #e5ebe2;
-            border-color: #71836e
+            background: #2b2b2b;
+            border-color: var(--white)
         }
 
         .track {
             height: 4px;
-            background: #dfe3dc;
-            margin-top: 10px
+            border-radius: 2px;
+            background: #333;
+            margin-top: 8px;
+            overflow: hidden
         }
 
         .fill {
             height: 100%;
-            background: #81927e
+            border-radius: 2px;
+            background: var(--white);
+            width: 0;
+            transition: width .9s .2s var(--ease)
         }
 
         .wide {
             width: 100%;
-            margin-top: 16px
+            margin-top: 8px
         }
 
         .spinner {
-            width: 42px;
-            height: 42px;
+            width: 44px;
+            height: 44px;
             border: 3px solid var(--line);
-            border-top-color: var(--accent);
+            border-top-color: var(--white);
             border-radius: 50%;
             animation: spin .8s linear infinite;
-            margin: 18px auto
-        }
-
-        @keyframes spin {
-            to {
-                transform: rotate(360deg)
-            }
-        }
-
-        #error {
-            color: #80534d;
-            line-height: 1.5;
-            font-size: 14px
-        }
-
-        #voiceStatus {
-            margin-top: 10px
+            margin: 10px auto 14px
         }
 
         [hidden] {
             display: none !important
         }
 
+        /* ---------- V3: learning ---------- */
+        input {
+            font: inherit;
+            color: inherit;
+            background: var(--raise);
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            min-height: 48px;
+            padding: 10px 14px;
+            width: 100%;
+            min-width: 0;
+            -webkit-user-select: text;
+            user-select: text
+        }
+
+        input:focus-visible {
+            outline: 2px solid var(--white);
+            outline-offset: 2px
+        }
+
+        .pair {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-top: 8px
+        }
+
+        .pair button {
+            font-size: 14px
+        }
+
+        .inline {
+            display: flex;
+            gap: 8px;
+            margin-top: 8px
+        }
+
+        .inline button {
+            flex: none
+        }
+
+        .tag {
+            display: inline-block;
+            font-size: 11px;
+            color: var(--muted);
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            padding: 1px 8px;
+            margin-left: 6px;
+            vertical-align: middle;
+            white-space: nowrap
+        }
+
+        .tag.on {
+            color: var(--text);
+            border-color: #6a6a6a
+        }
+
+        .heard {
+            margin-top: 4px;
+            overflow-wrap: anywhere
+        }
+
+        .ok-note {
+            color: var(--text);
+            border: 1px solid #555;
+            border-radius: 10px;
+            padding: 6px 10px;
+            margin-top: 8px;
+            font-size: 13px;
+            animation: pop .3s var(--ease) both
+        }
+
+        #vocabList {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            touch-action: pan-y;
+            overscroll-behavior: contain;
+            margin-top: 8px
+        }
+
+        .vrow {
+            padding: 10px 0;
+            border-bottom: 1px solid var(--line)
+        }
+
+        .vrow.off strong {
+            color: var(--muted);
+            text-decoration: line-through
+        }
+
+        .vrow button {
+            min-height: 40px;
+            padding: 4px 10px;
+            font-size: 13px
+        }
+
+        .vrow audio {
+            height: 32px;
+            flex: 1;
+            min-width: 0;
+            filter: grayscale(1) invert(.92) contrast(.9)
+        }
+
+        .learned {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 6px
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+            margin-top: 8px
+        }
+
+        .stats div {
+            background: var(--raise);
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            padding: 6px 8px
+        }
+
+        .stats b {
+            display: block;
+            font-size: 18px;
+            font-variant-numeric: tabular-nums
+        }
+
+        /* dialogs: "pick" (candidates / vocabulary list) + "act" (buttons, forms, notes) */
+        .split {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column
+        }
+
+        .pick {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column
+        }
+
+        .act {
+            flex: none
+        }
+
+        .foot {
+            margin-top: 6px;
+            font-size: 11px
+        }
+
+        #prompt.unsure {
+            color: var(--text)
+        }
+
+        /* short landscape screens (e.g. the 800x480 Raspberry Pi display): side by side, compact,
+           so all five suggestions stay visible next to the action buttons */
+        @media (orientation: landscape) and (max-height: 640px) {
+            dialog.wideDialog {
+                width: min(96vw, 780px);
+                padding: 14px 16px
+            }
+
+            .split {
+                flex-direction: row;
+                gap: 16px
+            }
+
+            .pick {
+                flex: 1.35
+            }
+
+            .act {
+                flex: 1;
+                min-width: 0;
+                min-height: 0;
+                overflow-y: auto;
+                overscroll-behavior: contain
+            }
+
+            .act .pair {
+                grid-template-columns: 1fr
+            }
+
+            #matches {
+                margin: 2px 0 0
+            }
+
+            .candidate {
+                min-height: 46px;
+                padding: 8px 12px;
+                margin-top: 6px
+            }
+
+            .candidate .track {
+                margin-top: 6px
+            }
+
+            button.x {
+                min-height: 40px;
+                min-width: 40px;
+                padding: 4px 10px
+            }
+
+            .stats {
+                grid-template-columns: 1fr
+            }
+
+            .stats div {
+                display: flex;
+                align-items: baseline;
+                gap: 8px;
+                padding: 4px 10px
+            }
+
+            .stats b {
+                font-size: 16px
+            }
+        }
+
+        /* ---------- motion ---------- */
+        @keyframes spin {
+            to {
+                transform: rotate(360deg)
+            }
+        }
+
+        @keyframes rise {
+            from {
+                opacity: 0;
+                transform: translateY(18px)
+            }
+        }
+
+        @keyframes slide {
+            from {
+                opacity: 0;
+                transform: translateX(16px)
+            }
+        }
+
+        @keyframes pop {
+            from {
+                opacity: 0;
+                transform: scale(.85)
+            }
+        }
+
+        @keyframes dlg {
+            from {
+                opacity: 0;
+                transform: translateY(24px) scale(.94)
+            }
+        }
+
+        @keyframes fade {
+            from {
+                opacity: 0
+            }
+        }
+
+        @keyframes ring {
+            0% {
+                transform: scale(.8);
+                opacity: .7
+            }
+
+            100% {
+                transform: scale(1.35);
+                opacity: 0
+            }
+        }
+
+        @keyframes breathe {
+
+            0%,
+            100% {
+                box-shadow: 0 0 0 0 #ffffff14
+            }
+
+            50% {
+                box-shadow: 0 0 0 12px #ffffff00;
+                border-color: #7a7a7a
+            }
+        }
+
+        @keyframes blink {
+
+            50% {
+                opacity: .25
+            }
+        }
+
+        @keyframes bar {
+            from {
+                height: 4px
+            }
+
+            to {
+                height: 28px
+            }
+        }
+
+        @keyframes bob {
+            to {
+                transform: translateY(-3px) scale(1.08)
+            }
+        }
+
+        @keyframes shake {
+
+            20%,
+            60% {
+                transform: translateX(-4px)
+            }
+
+            40%,
+            80% {
+                transform: translateX(4px)
+            }
+        }
+
+        @media (max-aspect-ratio:1/1) {
+            .app {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto minmax(0, 1fr)
+            }
+        }
+
+        @media (max-height:520px) {
+            .recorder {
+                padding: 10px
+            }
+
+            h1 {
+                font-size: 22px
+            }
+
+            .stage {
+                width: 130px;
+                height: 130px
+            }
+
+            #record {
+                width: 98px;
+                height: 98px
+            }
+
+            #timer {
+                font-size: 22px
+            }
+
+            .wave {
+                height: 24px
+            }
+        }
+
         @media(prefers-reduced-motion:reduce) {
-            .spinner {
-                animation: none
+
+            *,
+            *::before,
+            *::after {
+                animation-duration: .01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: .01ms !important
             }
         }
     </style>
 </head>
 
 <body>
-    <main>
-        <header>
+    <div class="app">
+        <!-- LEFT: recorder -->
+        <main class="pane recorder">
             <div>
-                <h1>cleftalk.</h1>
+                <div class="brand"><span id="dot"></span>
+                    <h1>cleftalk.</h1>
+                </div>
                 <p class="muted">Your voice, understood.</p>
-            </div><button id="full" aria-label="Enter fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24">
-                    <path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6" />
-                </svg></button>
-        </header>
-        <section class="recorder">
-            <h2>Let's talk.</h2>
-            <p class="muted">Hold the button and speak naturally.</p><button class="primary" id="record" disabled><svg
-                    viewBox="0 0 24 24">
-                    <rect x="9" y="2" width="6" height="13" rx="3" />
-                    <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
-                </svg><span id="recordLabel">Hold to record</span></button>
+            </div>
+
+            <div class="stage" id="stage">
+                <button id="record" disabled aria-label="Hold to record">
+                    <svg viewBox="0 0 24 24">
+                        <rect x="9" y="2" width="6" height="13" rx="3" />
+                        <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
+                    </svg>
+                    <span id="recordLabel">Hold to record</span>
+                </button>
+            </div>
+
+            <div class="wave" id="wave" aria-hidden="true"></div>
             <div id="timer">00:00</div>
-            <p id="status" role="status" class="muted">Connecting…</p>
-            <div id="actions" hidden><button id="replay">▷ Replay</button><button id="process" class="primary">Process
-                    →</button></div>
-            <p id="error" role="alert" hidden></p>
-        </section>
-        <section id="history">
+
+            <div class="slot">
+                <p id="status" role="status" class="muted">Connecting…</p>
+                <div id="actions" hidden><button id="replay">▷ Replay</button><button id="process"
+                        class="primary">Process</button></div>
+                <p id="error" role="alert" hidden></p>
+            </div>
+        </main>
+
+        <!-- RIGHT: history (scrolls inside only) -->
+        <section class="pane historyPane">
             <div class="row">
-                <h2>History</h2><small>Recent recordings</small>
+                <div>
+                    <h2>History</h2><small>Recent recordings</small>
+                </div>
+                <button id="openVocab">Vocabulary</button>
             </div>
             <div id="entries">
                 <p class="muted">No recordings yet.</p>
             </div>
         </section>
-    </main>
+    </div>
+
     <dialog id="loading" aria-label="Processing">
         <div class="spinner"></div>
         <h2 style="text-align:center">Understanding your voice…</h2>
-        <p class="muted" style="text-align:center;margin-top:12px">Please wait a moment.</p>
+        <p class="muted" style="text-align:center;margin-top:8px">Please wait a moment.</p>
     </dialog>
-    <dialog id="results">
+
+    <dialog id="results" class="wideDialog">
         <div class="row">
-            <h2>What did you say?</h2><button id="close" aria-label="Close results">×</button>
+            <h2>What did you say?</h2><button id="close" class="x" aria-label="Close results">×</button>
         </div>
-        <p class="muted">Select the phrase you want to speak.</p>
-        <div id="matches"></div><button id="speak" class="primary wide">Speak selected phrase</button>
-        <p id="voiceStatus" class="muted" role="status"></p>
-        <p class="muted" style="margin-top:12px">Scores indicate model ranking, not measured accuracy.</p>
-    </dialog><audio id="preview" hidden></audio>
+        <div class="split">
+            <div class="pick">
+                <p class="muted" id="prompt">Select the phrase you want to speak.</p>
+                <p class="muted heard" id="heard" hidden></p>
+                <div id="matches"></div>
+            </div>
+            <div class="act">
+                <button id="speak" class="primary wide">Speak selected phrase</button>
+                <div class="pair">
+                    <button id="confirm">✓ Yes, that's what I said</button>
+                    <button id="none">None of these</button>
+                </div>
+                <form id="typeForm" class="inline" hidden>
+                    <input id="typed" maxlength="120" autocomplete="off" placeholder="Type what was said"
+                        aria-label="Type what was said">
+                    <button class="primary">Save</button>
+                </form>
+                <p id="learnStatus" class="ok-note" role="status" hidden></p>
+                <p id="voiceStatus" class="muted" role="status" style="margin-top:8px"></p>
+                <p class="muted foot">Scores rank the suggestions; they are not measured accuracy.
+                    ClefTalk only learns from recordings you confirm.</p>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="vocab" class="wideDialog" aria-label="Vocabulary">
+        <div class="row">
+            <h2>Vocabulary</h2><button id="vocabClose" class="x" aria-label="Close vocabulary">×</button>
+        </div>
+        <div class="split">
+            <div class="act vside">
+                <div class="stats" id="stats"></div>
+                <p class="muted" id="statsNote" style="margin-top:6px;font-size:12px"></p>
+                <form id="addForm" class="inline">
+                    <input id="addText" maxlength="120" autocomplete="off" placeholder="Add a new word or phrase"
+                        aria-label="New word or phrase">
+                    <button class="primary">Add</button>
+                </form>
+                <p id="vocabError" class="muted" role="alert" style="margin-top:6px" hidden></p>
+            </div>
+            <div class="pick">
+                <div id="vocabList"></div>
+            </div>
+        </div>
+    </dialog>
+    <audio id="preview" hidden></audio>
+
     <script>
-        'use strict'; const $ = id => document.getElementById(id); let ready = false, busy = false, press = null, draft = null, clock = null, cap = null, selected = null, speaking = false; const status = t => $('status').textContent = t; function error(t = '') { $('error').textContent = t; $('error').hidden = !t } async function api(url, body) { const r = await fetch(url, { cache: 'no-store', ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) }); let d; try { d = await r.json() } catch { throw Error('Unexpected server response (' + r.status + ')') } if (!r.ok) throw Error(typeof d.detail === 'string' ? d.detail : 'Request failed (' + r.status + ')'); return d } function sync() { $('record').disabled = !ready || busy || speaking; $('actions').hidden = !draft; $('process').disabled = busy || !!press || speaking; $('replay').disabled = busy || !!press || speaking } function stopClock() { clearInterval(clock); clearTimeout(cap) } function begin(e) { if (!ready || busy || press || speaking || (e.type === 'pointerdown' && e.button !== 0)) return; e.preventDefault(); if (e.type === 'pointerdown') try { $('record').setPointerCapture(e.pointerId) } catch { }; error(); $('preview').pause(); draft = null; const p = { ending: false }; press = p; $('actions').hidden = true; $('timer').textContent = '00:00'; status('Starting microphone…'); p.start = api('/api/record/start', {}).then(() => { if (p.ending) return; const start = performance.now(); $('record').classList.add('live'); $('recordLabel').textContent = 'Recording…'; status('Release to finish'); clock = setInterval(() => { $('timer').textContent = '00:' + String(Math.min(12, Math.floor((performance.now() - start) / 1000))).padStart(2, '0') }, 100); cap = setTimeout(end, 12000) }).catch(err => { if (press === p && !p.ending) { press = null; error(err.message); status('Try again'); sync() } throw err }); p.start.catch(() => { }) } async function end(e) { if (!press || press.ending) return; if (e?.cancelable) e.preventDefault(); const p = press; p.ending = true; busy = true; stopClock(); $('record').classList.remove('live'); $('recordLabel').textContent = 'Hold to record'; status('Saving recording…'); sync(); try { await p.start; const d = await api('/api/record/finish', {}); if (!d.recording_id || !d.audio_url) throw Error('Server did not return a recording ID and audio URL.'); draft = d; $('preview').src = d.audio_url; status('Recording ready') } catch (err) { error(err.message); status('Try again') } finally { press = null; busy = false; sync() } } const rec = $('record'); rec.addEventListener('pointerdown', begin); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) rec.addEventListener(n, end); rec.addEventListener('keydown', e => { if (['Space', 'Enter'].includes(e.code) && !e.repeat) begin(e) }); rec.addEventListener('keyup', e => { if (['Space', 'Enter'].includes(e.code)) end(e) }); window.addEventListener('blur', () => end()); document.addEventListener('visibilitychange', () => { if (document.hidden) end() }); $('replay').onclick = async () => { try { if (!$('preview').paused) { $('preview').pause(); return } $('preview').currentTime = 0; await $('preview').play() } catch (e) { error(e.message) } }; $('preview').onplay = () => { $('replay').textContent = 'Ⅱ Pause' }; $('preview').onpause = $('preview').onended = () => { $('replay').textContent = '▷ Replay' };
-        $('process').onclick = async () => { if (!draft || busy || press || speaking) return; busy = true; error(); $('preview').pause(); sync(); $('loading').showModal(); try { const result = await api('/api/record/process', { recording_id: draft.recording_id }); draft = null; status('Ready to record'); $('timer').textContent = '00:00'; $('loading').close(); showResult(result); await history() } catch (e) { error(e.message); status('Could not process. Try again.') } finally { if ($('loading').open) $('loading').close(); busy = false; sync() } }; $('loading').addEventListener('cancel', e => e.preventDefault()); function showResult(item) { const list = $('matches'); list.replaceChildren(); selected = null; $('voiceStatus').textContent = ''; let candidates = (item.candidates || []).slice().sort((a, b) => Number(b.score_percent) - Number(a.score_percent)).slice(0, 5); if (!candidates.length && item.text) candidates = [{ text: item.text, score_percent: null }]; for (const [i, c] of candidates.entries()) { const b = document.createElement('button'); b.className = 'candidate'; b.setAttribute('aria-pressed', String(i === 0)); const row = document.createElement('div'); row.className = 'row'; const t = document.createElement('strong'); t.textContent = c.text; const score = document.createElement('span'); const n = Number(c.score_percent); score.textContent = c.score_percent != null && Number.isFinite(n) ? n.toFixed(1) + '%' : '—'; row.append(t, score); b.append(row); if (c.score_percent != null && Number.isFinite(n)) { const track = document.createElement('div'); track.className = 'track'; const fill = document.createElement('div'); fill.className = 'fill'; fill.style.width = Math.max(0, Math.min(100, n)) + '%'; track.append(fill); b.append(track) } b.onclick = () => { if (speaking) return; selected = c.text; for (const child of list.children) child.setAttribute('aria-pressed', String(child === b)) }; list.append(b); if (i === 0) selected = c.text } $('speak').disabled = !selected || speaking; if (!$('results').open) $('results').showModal() } $('close').onclick = () => $('results').close(); $('speak').onclick = async () => { if (!selected || speaking) return; speaking = true; $('speak').disabled = true; sync(); $('voiceStatus').textContent = 'Speaking…'; try { await api('/api/speak', { text: selected }); $('voiceStatus').textContent = 'Finished speaking.' } catch (e) { $('voiceStatus').textContent = e.message } finally { speaking = false; $('speak').disabled = !selected; sync() } }; async function history() { try { const data = await api('/api/history'); const items = (data.groups || []).flatMap(g => (g.recordings || []).map(r => ({ ...r, text: r.text || g.text }))); const rows = (items.length ? items : data.recent || []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)); const el = $('entries'); el.replaceChildren(); if (!rows.length) { el.textContent = 'No recordings yet.'; return } for (const item of rows) { const entry = document.createElement('article'); entry.className = 'entry'; const row = document.createElement('div'); row.className = 'row'; const info = document.createElement('div'); const title = document.createElement('strong'); title.textContent = item.text; const date = document.createElement('p'); date.className = 'muted'; date.textContent = new Date(item.created_at).toLocaleString(); info.append(title, date); const view = document.createElement('button'); view.textContent = 'Matches'; view.onclick = () => showResult(item); const speak = document.createElement('button'); speak.textContent = 'Speak'; speak.setAttribute('aria-label', 'Speak ' + item.text); speak.onclick = async () => { if (speaking || busy || press) return; speaking = true; sync(); speak.disabled = true; speak.textContent = 'Speaking…'; const feedback = document.createElement('p'); feedback.className = 'muted'; feedback.setAttribute('role', 'status'); entry.append(feedback); try { await api('/api/speak', { text: item.text }); feedback.textContent = 'Finished speaking.' } catch (e) { feedback.textContent = e.message } finally { speaking = false; speak.disabled = false; speak.textContent = 'Speak'; sync() } }; const controls = document.createElement('div'); controls.style.display = 'flex'; controls.style.gap = '6px'; controls.style.flexWrap = 'wrap'; controls.append(speak, view); row.append(info, controls); entry.append(row); if (item.audio_url) { const audio = document.createElement('audio'); audio.controls = true; audio.preload = 'none'; audio.src = item.audio_url; entry.append(audio) } el.append(entry) } } catch (e) { $('entries').textContent = 'History unavailable: ' + e.message } } $('full').onclick = async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen() } catch (e) { error('Fullscreen unavailable: ' + e.message) } }; document.addEventListener('fullscreenchange', () => { $('full').setAttribute('aria-label', document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen') }); async function init() { try { const d = await api('/api/status'); ready = !!d.model_ready; status(ready ? 'Ready to record' : 'Recognition unavailable'); if (!ready) error(d.model_error || 'Model is not ready.') } catch (e) { error(e.message); status('Disconnected') } sync(); history() } init();
+        'use strict';
+        const $ = id => document.getElementById(id);
+        let ready = false, busy = false, press = null, draft = null, clock = null, cap = null, selected = null, speaking = false;
+        let current = null, selectedIndex = 0, learning = false;
+
+        // waveform bars
+        for (let i = 0; i < 21; i++) { const b = document.createElement('i'); b.style.setProperty('--i', i); $('wave').append(b) }
+
+        const status = t => $('status').textContent = t;
+        function error(t = '') { $('error').textContent = t; $('error').hidden = !t; if (t) { $('error').style.animation = 'none'; void $('error').offsetWidth; $('error').style.animation = '' } }
+
+        async function api(url, body, method) {
+            const opts = body === undefined ? (method ? { method } : {}) : { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+            const r = await fetch(url, { signal: AbortSignal.timeout(url === '/api/speak' ? 70000 : url === '/api/record/process' ? 60000 : 30000), cache: 'no-store', ...opts });
+            let d; try { d = await r.json() } catch { throw Error('Unexpected server response (' + r.status + ')') }
+            if (!r.ok) throw Error(typeof d.detail === 'string' ? d.detail : 'Request failed (' + r.status + ')');
+            return d
+        }
+
+        function live(on) { $('record').classList.toggle('live', on); $('stage').classList.toggle('live', on); $('wave').classList.toggle('live', on); sync() }
+
+        function sync() {
+            $('record').disabled = !ready || busy || speaking;
+            $('actions').hidden = !draft;
+            $('process').disabled = busy || !!press || speaking;
+            $('replay').disabled = busy || !!press || speaking;
+            $('dot').className = busy ? 'busy' : $('record').classList.contains('live') ? 'live' : ready ? 'ok' : ''
+        }
+
+        function stopClock() { clearInterval(clock); clearTimeout(cap) }
+
+        function begin(e) {
+            if (!ready || busy || press || speaking || (e.type === 'pointerdown' && e.button !== 0)) return;
+            e.preventDefault();
+            if (e.type === 'pointerdown') try { $('record').setPointerCapture(e.pointerId) } catch { }
+            error(); $('preview').pause(); draft = null;
+            const p = { ending: false }; press = p;
+            $('actions').hidden = true; $('timer').textContent = '00:00'; status('Starting microphone…');
+            p.start = api('/api/record/start', {}).then(() => {
+                if (p.ending) return;
+                const start = performance.now();
+                live(true); $('recordLabel').textContent = 'Recording…'; status('Release to finish');
+                clock = setInterval(() => { $('timer').textContent = '00:' + String(Math.min(12, Math.floor((performance.now() - start) / 1000))).padStart(2, '0') }, 100);
+                cap = setTimeout(end, 12000)
+            }).catch(err => { if (press === p && !p.ending) { press = null; error(err.message); status('Try again'); sync() } throw err });
+            p.start.catch(() => { })
+        }
+
+        async function end(e) {
+            if (!press || press.ending) return;
+            if (e?.cancelable) e.preventDefault();
+            const p = press; p.ending = true; busy = true; stopClock();
+            live(false); $('recordLabel').textContent = 'Hold to record'; status('Saving recording…'); sync();
+            try {
+                await p.start;
+                const d = await api('/api/record/finish', {});
+                if (!d.recording_id || !d.audio_url) throw Error('Server did not return a recording ID and audio URL.');
+                draft = d; $('preview').src = d.audio_url; status('Recording ready')
+            } catch (err) { error(err.message); status('Try again') }
+            finally { press = null; busy = false; sync() }
+        }
+
+        const rec = $('record');
+        rec.addEventListener('pointerdown', begin);
+        for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) rec.addEventListener(n, end);
+        rec.addEventListener('keydown', e => { if (['Space', 'Enter'].includes(e.code) && !e.repeat) begin(e) });
+        rec.addEventListener('keyup', e => { if (['Space', 'Enter'].includes(e.code)) end(e) });
+        window.addEventListener('blur', () => end());
+        document.addEventListener('visibilitychange', () => { if (document.hidden) end() });
+        rec.addEventListener('contextmenu', e => e.preventDefault());
+
+        $('replay').onclick = async () => {
+            try { if (!$('preview').paused) { $('preview').pause(); return } $('preview').currentTime = 0; await $('preview').play() }
+            catch (e) { error(e.message) }
+        };
+        $('preview').onplay = () => { $('replay').textContent = 'Ⅱ Pause' };
+        $('preview').onpause = $('preview').onended = () => { $('replay').textContent = '▷ Replay' };
+
+        $('process').onclick = async () => {
+            if (!draft || busy || press || speaking) return;
+            busy = true; error(); $('preview').pause(); sync(); $('loading').showModal();
+            try {
+                const result = await api('/api/record/process', { recording_id: draft.recording_id });
+                draft = null; status('Ready to record'); $('timer').textContent = '00:00';
+                $('loading').close(); showResult(result); await history()
+            } catch (e) { error(e.message); status('Could not process. Try again.') }
+            finally { if ($('loading').open) $('loading').close(); busy = false; sync() }
+        };
+        $('loading').addEventListener('cancel', e => e.preventDefault());
+
+        function learnNote(text) { $('learnStatus').textContent = text || ''; $('learnStatus').hidden = !text }
+
+        function syncLearn() {
+            const can = !!(current && current.id) && !learning && !speaking;
+            $('confirm').disabled = !can || !selected;
+            $('none').disabled = !can;
+            for (const el of $('typeForm').elements) el.disabled = !can
+        }
+
+        // "unknown" = top suggestions nearly tied (top one right only ~16% of the time): make the user choose.
+        const isUnsure = item => !item.confirmed_text && (item.status === 'unknown' || item.category === 'unknown');
+        const PROMPTS = {
+            match: 'Best match selected. Tap Speak, or choose another phrase.',
+            ambiguous: 'Is it one of these? The closest one is selected.',
+            unknown: 'Not sure. Choose what you said, or record again.',
+        };
+
+        function showResult(item) {
+            current = item; selectedIndex = -1;
+            const list = $('matches'); list.replaceChildren(); selected = null; $('voiceStatus').textContent = '';
+            $('typeForm').hidden = true; $('typed').value = '';
+            learnNote(item.confirmed_text ? 'Confirmed as “' + item.confirmed_text + '”. Choose another phrase to correct it.' : '');
+            $('heard').hidden = !item.transcription; $('heard').textContent = item.transcription ? 'Heard: “' + item.transcription + '”' : '';
+            const unsure = isUnsure(item);
+            $('prompt').textContent = item.confirmed_text ? 'Select the phrase you want to speak.' : (PROMPTS[unsure ? 'unknown' : item.status] || 'Select the phrase you want to speak.');
+            $('prompt').classList.toggle('unsure', unsure);
+            let candidates = (item.candidates || []).slice(0, 5);
+            if (!candidates.length && item.text && !unsure) candidates = [{ text: item.text, score_percent: null }];
+            let initial = unsure ? -1 : 0;
+            if (item.confirmed_text) {
+                initial = candidates.findIndex(c => c.text.toLowerCase() === item.confirmed_text.toLowerCase());
+                if (initial < 0) selected = item.confirmed_text   // typed expression that was not among the suggestions
+            }
+            for (const [i, c] of candidates.entries()) {
+                const b = document.createElement('button');
+                b.className = 'candidate'; b.style.setProperty('--i', i); b.setAttribute('aria-pressed', String(i === initial));
+                const row = document.createElement('div'); row.className = 'row';
+                const t = document.createElement('strong'); t.textContent = c.text;
+                if (i === 0 && item.status === 'match' && !item.confirmed_text) { const tag = document.createElement('span'); tag.className = 'tag on'; tag.textContent = 'best match'; t.append(tag) }
+                if (c.learned_recordings > 0) { const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = 'learned ×' + c.learned_recordings; t.append(tag) }
+                const score = document.createElement('span'); const n = Number(c.score_percent);
+                const hasScore = c.score_percent != null && Number.isFinite(n);
+                score.textContent = hasScore ? n.toFixed(1) + '%' : '—';
+                row.append(t, score); b.append(row);
+                if (hasScore) {
+                    const track = document.createElement('div'); track.className = 'track';
+                    const fill = document.createElement('div'); fill.className = 'fill';
+                    track.append(fill); b.append(track);
+                    const w = Math.max(0, Math.min(100, n)) + '%';
+                    requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = w }))
+                }
+                b.onclick = () => { if (speaking) return; selected = c.text; selectedIndex = i; for (const child of list.children) child.setAttribute('aria-pressed', String(child === b)); $('speak').disabled = speaking; syncLearn() };
+                list.append(b); if (i === initial) { selected = c.text; selectedIndex = i }
+            }
+            $('speak').disabled = !selected || speaking;
+            syncLearn();
+            if (!$('results').open) $('results').showModal()
+        }
+        $('close').onclick = () => $('results').close();
+
+        // Learning safeguard: memory is only updated by these explicit actions.
+        async function teach(text, how) {
+            if (!current || !current.id || learning) return false;
+            learning = true; syncLearn(); learnNote('Saving…');
+            try {
+                const r = await api('/api/history/' + current.id + '/confirm', { text, how });
+                current.confirmed_text = r.text;
+                $('prompt').textContent = 'Select the phrase you want to speak.'; $('prompt').classList.remove('unsure');
+                learnNote(r.new_expression ? 'Added “' + r.text + '” to the vocabulary and saved this recording.'
+                    : r.relabelled ? 'Corrected: this recording is now saved as “' + r.text + '”.'
+                        : 'Learned. ' + r.learned_recordings + ' recording' + (r.learned_recordings === 1 ? '' : 's') + ' of “' + r.text + '” saved.');
+                history(); return true
+            } catch (e) { learnNote(e.message); return false }
+            finally { learning = false; syncLearn() }
+        }
+        $('confirm').onclick = () => { if (selected) teach(selected, selectedIndex === 0 ? 'confirmed' : 'corrected') };
+        $('none').onclick = () => { $('typeForm').hidden = false; $('typed').focus() };
+        $('typeForm').onsubmit = async e => {
+            e.preventDefault();
+            const text = $('typed').value.trim(); if (!text) return;
+            if (await teach(text, 'typed')) {
+                selected = current.confirmed_text; $('typeForm').hidden = true;
+                for (const child of $('matches').children) child.setAttribute('aria-pressed', 'false');
+                $('speak').disabled = speaking
+            }
+        };
+
+        $('speak').onclick = async () => {
+            if (!selected || speaking) return;
+            speaking = true; $('speak').disabled = true; sync(); syncLearn(); $('voiceStatus').textContent = 'Speaking…';
+            try { await api('/api/speak', { text: selected }); $('voiceStatus').textContent = 'Finished speaking.' }
+            catch (e) { $('voiceStatus').textContent = e.message }
+            finally { speaking = false; $('speak').disabled = !selected; sync(); syncLearn() }
+        };
+
+        async function history() {
+            try {
+                const data = await api('/api/history');
+                const items = (data.groups || []).flatMap(g => (g.recordings || []).map(r => ({ ...r, text: r.text || g.text })));
+                const rows = (items.length ? items : data.recent || []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+                const el = $('entries'); el.replaceChildren();
+                if (!rows.length) { const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'No recordings yet.'; el.append(p); return }
+                for (const [idx, item] of rows.entries()) {
+                    const entry = document.createElement('article'); entry.className = 'entry'; entry.style.setProperty('--i', Math.min(idx, 8));
+                    const row = document.createElement('div'); row.className = 'row';
+                    const info = document.createElement('div');
+                    // An unsure result never shows (or speaks) the placeholder text: show the top guess and ask to choose.
+                    const unsure = isUnsure(item);
+                    const guess = ((item.candidates || [])[0] || {}).text;
+                    const said = item.confirmed_text || (unsure ? guess : item.text) || '';
+                    const title = document.createElement('strong'); title.textContent = unsure ? (guess ? said + '?' : 'Not recognised') : said;
+                    if (unsure) title.style.color = 'var(--muted)';
+                    const tag = document.createElement('span'); tag.className = 'tag' + (item.confirmed_text ? ' on' : '');
+                    tag.textContent = item.confirmed_text ? '✓ confirmed' : unsure ? 'not sure' : 'not confirmed'; title.append(tag);
+                    const date = document.createElement('p'); date.className = 'muted'; date.textContent = new Date(item.created_at).toLocaleString();
+                    info.append(title, date);
+                    const view = document.createElement('button'); view.textContent = item.confirmed_text ? 'Matches' : unsure ? 'Choose' : 'Confirm'; view.onclick = () => showResult(item);
+                    const speak = document.createElement('button'); speak.textContent = 'Speak'; speak.setAttribute('aria-label', 'Speak ' + said);
+                    speak.onclick = async () => {
+                        if (speaking || busy || press) return;
+                        speaking = true; sync(); speak.disabled = true; speak.textContent = 'Speaking…';
+                        const fb = document.createElement('p'); fb.className = 'muted fb'; fb.setAttribute('role', 'status'); entry.append(fb);
+                        try { await api('/api/speak', { text: said }); fb.textContent = 'Finished speaking.' }
+                        catch (e) { fb.textContent = e.message }
+                        finally { speaking = false; speak.disabled = false; speak.textContent = 'Speak'; sync() }
+                    };
+                    const ctl = document.createElement('div'); ctl.className = 'ctl';
+                    if (unsure) ctl.append(view); else ctl.append(speak, view);
+                    row.append(info, ctl); entry.append(row);
+                    if (item.audio_url) { const audio = document.createElement('audio'); audio.controls = true; audio.preload = 'none'; audio.src = item.audio_url; entry.append(audio) }
+                    el.append(entry)
+                }
+            } catch (e) { $('entries').textContent = 'History unavailable: ' + e.message }
+        }
+
+        // ---------- vocabulary & learning ----------
+        function vocabError(t = '') { $('vocabError').textContent = t; $('vocabError').hidden = !t }
+        const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
+
+        async function loadStats() {
+            try {
+                const s = await api('/api/learning');
+                const cells = [['Expressions', s.expressions], ['Learned recordings', s.recordings], ['Augmented variants', s.augmented]];
+                $('stats').replaceChildren(...cells.map(([k, v]) => { const d = document.createElement('div'); const b = document.createElement('b'); b.textContent = v; const sm = document.createElement('small'); sm.textContent = k; d.append(b, sm); return d }));
+                const parts = [];
+                if (s.confirmed_predictions) parts.push('Correct first guess: ' + pct(s.top1_recent) + ' of the last ' + Math.min(s.window, s.confirmed_predictions) + ' confirmed recordings (first ' + Math.min(s.window, s.confirmed_predictions) + ': ' + pct(s.top1_first) + '). In top 5: ' + pct(s.top5_recent) + '.');
+                if (s.pending_augmentation) parts.push(s.pending_augmentation + ' recording(s) waiting to be augmented while idle.');
+                if (s.stale_embeddings) parts.push(s.stale_embeddings + ' item(s) being re-processed for the current model.');
+                $('statsNote').textContent = parts.join(' ') || 'Confirm recordings to start personalising recognition.'
+            } catch (e) { $('statsNote').textContent = e.message }
+        }
+
+        async function showRecordings(expr, holder) {
+            holder.replaceChildren();
+            try {
+                const { recordings } = await api('/api/expressions/' + expr.id + '/recordings');
+                if (!recordings.length) { const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'No learned recordings yet.'; holder.append(p); return }
+                for (const r of recordings) {
+                    const line = document.createElement('div'); line.className = 'learned';
+                    const audio = document.createElement('audio'); audio.controls = true; audio.preload = 'none'; audio.src = r.audio_url;
+                    const del = document.createElement('button'); del.textContent = 'Forget'; del.setAttribute('aria-label', 'Forget this recording');
+                    del.onclick = async () => {
+                        if (!confirm('Remove this recording from ClefTalk\'s memory?')) return;
+                        try { await api('/api/learned/' + r.id, undefined, 'DELETE'); await loadVocab(); history() } catch (e) { vocabError(e.message) }
+                    };
+                    line.append(audio, del); holder.append(line)
+                }
+            } catch (e) { holder.textContent = e.message }
+        }
+
+        async function loadVocab() {
+            vocabError();
+            try {
+                const { expressions } = await api('/api/expressions?include_hidden=true');
+                const list = $('vocabList'); list.replaceChildren();
+                expressions.sort((a, b) => (b.active - a.active) || (b.recordings - a.recordings) || a.display.localeCompare(b.display));
+                for (const x of expressions) {
+                    const row = document.createElement('div'); row.className = 'vrow' + (x.active ? '' : ' off');
+                    const top = document.createElement('div'); top.className = 'row';
+                    const name = document.createElement('strong'); name.textContent = x.display;
+                    if (x.source === 'user') { const t = document.createElement('span'); t.className = 'tag on'; t.textContent = 'added'; name.append(t) }
+                    if (x.recordings) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = x.recordings + ' rec' + (x.augmented ? ' · ' + x.augmented + ' aug' : ''); name.append(t) }
+                    const ctl = document.createElement('div'); ctl.className = 'ctl'; ctl.style.display = 'flex'; ctl.style.gap = '6px';
+                    const holder = document.createElement('div');
+                    if (x.recordings) {
+                        const rec = document.createElement('button'); rec.textContent = 'Recordings';
+                        rec.onclick = () => holder.childElementCount ? holder.replaceChildren() : showRecordings(x, holder);
+                        ctl.append(rec)
+                    }
+                    const act = document.createElement('button');
+                    if (!x.active) {
+                        act.textContent = 'Restore';
+                        act.onclick = async () => { try { await api('/api/expressions/' + x.id, { active: true }, 'PATCH'); loadVocab(); loadStats() } catch (e) { vocabError(e.message) } }
+                    } else {
+                        act.textContent = x.source === 'user' ? 'Delete' : 'Hide';
+                        act.onclick = async () => {
+                            const msg = x.source === 'user' ? 'Delete “' + x.display + '” and its learned recordings?' : 'Hide “' + x.display + '” from suggestions? Learned recordings are kept.';
+                            if (!confirm(msg)) return;
+                            try { await api('/api/expressions/' + x.id, undefined, 'DELETE'); loadVocab(); loadStats() } catch (e) { vocabError(e.message) }
+                        }
+                    }
+                    ctl.append(act);
+                    top.append(name, ctl); row.append(top, holder); list.append(row)
+                }
+            } catch (e) { vocabError(e.message) }
+        }
+
+        $('openVocab').onclick = () => { $('vocab').showModal(); loadStats(); loadVocab() };
+        $('vocabClose').onclick = () => $('vocab').close();
+        $('addForm').onsubmit = async e => {
+            e.preventDefault();
+            const text = $('addText').value.trim(); if (!text) return;
+            try {
+                const r = await api('/api/expressions', { text });
+                $('addText').value = '';
+                vocabError(r.created ? 'Added “' + r.expression.display + '”. Record it and confirm to teach ClefTalk your pronunciation.' : '“' + r.expression.display + '” is already in the vocabulary.');
+                loadVocab(); loadStats()
+            } catch (e) { vocabError(e.message) }
+        };
+
+        async function init() {
+            try {
+                const d = await api('/api/status'); ready = !!d.model_ready;
+                status(ready ? 'Ready to record' : 'Recognition unavailable');
+                if (!ready) error(d.model_error || 'Model is not ready.')
+            } catch (e) { error(e.message); status('Disconnected') }
+            sync(); history()
+        }
+        init();
     </script>
 </body>
 

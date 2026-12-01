@@ -1,0 +1,26 @@
+# ---- Private voice data: never commit (this repository is public) ----
+VoiceRecordings/
+ExternalDatasets/
+data/
+exports/
+augmented_preview/
+*.wav
+*.mp3
+
+# ---- Models and training outputs: too large for git; copy them to the Pi separately ----
+output/
+models/
+training/*work*/
+*.safetensors
+*.bin
+
+# ---- Android test app (separate prototype, built on the laptop) ----
+testApp/
+
+# ---- Python / tooling ----
+__pycache__/
+*.pyc
+.venv/
+venv/
+.claude/
+*.log

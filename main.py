@@ -9,6 +9,11 @@ via ALSA (arecord). No browser microphone permission or Internet is required.
 from __future__ import annotations
 
 import json
+import logging
+import platform
+import sys
+import tempfile
+import wave
 import os
 import secrets
 import signal
@@ -16,23 +21,23 @@ import sqlite3
 import subprocess
 import threading
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-import joblib
-import numpy as np
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 
-from cleftalk import audio_from_file, features
+from adaptive_learning import AdaptiveEngine
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("CLEF_DATA_DIR", str(BASE_DIR / "data"))).resolve()
 RECORDINGS_DIR = DATA_DIR / "recordings"
 DB_FILE = DATA_DIR / "history.sqlite3"
-MODEL_FILE = Path(os.environ.get("CLEF_MODEL_PATH", str(BASE_DIR / "output" / "cleftalk_model.joblib"))).resolve()
+MODEL_DIR = Path(os.environ.get("CLEF_ASR_MODEL_PATH", str(BASE_DIR / "output" / "ctc_cleftalk_augmented"))).resolve()
 AUDIO_DEVICE = os.environ.get("CLEF_AUDIO_DEVICE", "default")
 AUDIO_FORMAT = os.environ.get("CLEF_AUDIO_FORMAT", "S16_LE")
 AUDIO_CHANNELS = int(os.environ.get("CLEF_AUDIO_CHANNELS", "1"))
@@ -40,12 +45,14 @@ AUDIO_SAMPLE_RATE = int(os.environ.get("CLEF_AUDIO_SAMPLE_RATE", "16000"))
 MAX_RECORD_SECONDS = 12  # cleftalk.py accepts up to 12 seconds after trimming.
 TOP_K = 5
 
-app = FastAPI(title="ClefTalk", docs_url=None, redoc_url=None)
+log = logging.getLogger("uvicorn.error")
+WINDOWS = platform.system() == "Windows"
+PIPER_MODEL = Path(os.environ.get("CLEF_TTS_MODEL", str(BASE_DIR / "translator" / "en_US-lessac-medium.onnx")))
 
 
 @dataclass
 class ActiveRecording:
-    process: subprocess.Popen
+    process: object
     path: Path
     started: float
 
@@ -53,6 +60,8 @@ class ActiveRecording:
 _active: ActiveRecording | None = None
 _recording_lock = threading.Lock()
 _processing = False
+_pending = {}
+_speak_lock = threading.Lock()
 
 
 def init_storage() -> None:
@@ -71,92 +80,67 @@ def init_storage() -> None:
             )
         """)
         connection.execute("CREATE INDEX IF NOT EXISTS history_text_idx ON recordings (category, text)")
+        # V3: what the user actually meant (only ever set by an explicit confirmation).
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(recordings)")}
+        for name, kind in (("status", "TEXT"), ("transcription", "TEXT"),
+                           ("confirmed_text", "TEXT"), ("confirmed_at", "TEXT")):
+            if name not in columns:
+                connection.execute(f"ALTER TABLE recordings ADD COLUMN {name} {kind}")
         connection.commit()
 
 
 init_storage()
 
 
-@lru_cache(maxsize=2)
-def load_model(model_path: str, modification_time_ns: int):
-    # Only load a model YOU trained or trust: joblib files execute Python during loading.
-    payload = joblib.load(model_path)
-    if not isinstance(payload, dict) or "model" not in payload:
-        raise ValueError("Invalid model file: expected a trained ClefTalk payload")
-    model = payload["model"]
-    if not hasattr(model, "predict") or not hasattr(model, "classes_"):
-        raise ValueError("Model must support predict() and classes_")
-    return model
+def _device_busy() -> bool:
+    return _active is not None or _processing or _speak_lock.locked()
+
+
+engine = AdaptiveEngine(MODEL_DIR, DATA_DIR, busy=_device_busy)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    engine.start()      # background augmentation / re-embedding, only while the device is idle
+    try:
+        yield
+    finally:
+        engine.stop()
+
+
+app = FastAPI(title="ClefTalk", docs_url=None, redoc_url=None, lifespan=lifespan)
 
 
 def get_model():
-    if not MODEL_FILE.is_file():
-        raise RuntimeError(f"Model not found: {MODEL_FILE}")
-    return load_model(str(MODEL_FILE), MODEL_FILE.stat().st_mtime_ns)
-
-
-def parts(class_key: str) -> dict:
-    category, _, spoken_text = class_key.partition("/")
-    return {"category": category, "text": spoken_text or class_key}
-
-
-def relative_scores(model, feature_vector: np.ndarray) -> tuple[str, list[dict]]:
-    """Uncalibrated relative ranking scores, NOT acoustic similarity or certainty.
-
-    Existing ClefTalk SVC model was trained with probability=False. Its decision
-    scores are converted with softmax strictly for displaying comparable ranks.
-    These percentages should NEVER be called predictive confidence/accuracy.
-    """
-    labels = np.asarray([str(name) for name in model.classes_])
-    predicted = str(model.predict(feature_vector)[0])
-    raw = np.asarray(model.decision_function(feature_vector), dtype=float)
-    if len(labels) == 2:
-        # Binary SVC margin corresponds to classes_[1] when positive.
-        margin = float(raw.ravel()[0])
-        decision = np.array([-margin, margin], dtype=float)
-    elif raw.ndim == 2 and raw.shape[1] == len(labels):
-        decision = raw[0]
-    else:
-        raise RuntimeError("Unexpected classifier scoring output")
-    decision = decision - np.max(decision)
-    weights = np.exp(np.clip(decision, -700, 0))
-    weights /= np.sum(weights)
-    order = np.argsort(weights)[::-1]
-    # Prediction is the trained model's actual selected class, including ties.
-    predicted_idx = np.flatnonzero(labels == predicted)
-    if predicted_idx.size:
-        winner = int(predicted_idx[0])
-        order = np.r_[winner, order[order != winner]]
-    matches = []
-    for idx in order[:TOP_K]:
-        match = parts(labels[idx])
-        match["score_percent"] = round(float(weights[idx]) * 100, 1)
-        matches.append(match)
-    return predicted, matches
+    return engine.recognizer
 
 
 def analyze_audio(audio_path: Path) -> dict:
-    model = get_model()
-    audio = audio_from_file(audio_path)  # FFmpeg decodes WAV; trims and normalizes
-    feature_vector = features(audio)[None, :]
-    prediction, matches = relative_scores(model, feature_vector)
-    return {**parts(prediction), "candidates": matches}
+    start = time.monotonic()
+    result = engine.recognize(audio_path)
+    log.info("Recognition: %.3fs status=%s memory_confidence=%.2f", time.monotonic() - start,
+             result["status"], result["memory_confidence"])
+    return result
 
 
 def save_prediction(audio_path: Path, duration: float, prediction: dict) -> dict:
     timestamp = datetime.now(timezone.utc).isoformat()
+    embedding = prediction.pop("_embedding", None)
     with sqlite3.connect(DB_FILE, timeout=10) as connection:
         cursor = connection.execute("""
             INSERT INTO recordings
-            (created_at, duration_seconds, filename, category, text, candidates_json)
-            VALUES (?, ?, ?, ?, ?, ?)
+            (created_at, duration_seconds, filename, category, text, candidates_json, status, transcription)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             timestamp, round(duration, 2), audio_path.name,
             prediction["category"], prediction["text"],
             json.dumps(prediction["candidates"], ensure_ascii=False),
+            prediction.get("status"), prediction.get("transcription"),
         ))
         recording_id = cursor.lastrowid
         connection.commit()
+    if embedding is not None:
+        engine.remember(recording_id, embedding)
     return {
         "id": recording_id,
         "created_at": timestamp,
@@ -164,6 +148,11 @@ def save_prediction(audio_path: Path, duration: float, prediction: dict) -> dict
         "category": prediction["category"],
         "text": prediction["text"],
         "candidates": prediction["candidates"],
+        "transcription": prediction.get("transcription"),
+        "status": prediction.get("status"),
+        "memory_confidence": prediction.get("memory_confidence"),
+        "score_type": prediction.get("score_type"),
+        "confirmed_text": None,
         "audio_url": f"/api/history/{recording_id}/audio",
     }
 
@@ -174,6 +163,8 @@ def as_history_row(row: sqlite3.Row) -> dict:
         "duration_seconds": row["duration_seconds"],
         "category": row["category"], "text": row["text"],
         "candidates": json.loads(row["candidates_json"]),
+        "status": row["status"], "transcription": row["transcription"],
+        "confirmed_text": row["confirmed_text"], "confirmed_at": row["confirmed_at"],
         "audio_url": f"/api/history/{row['id']}/audio",
     }
 
@@ -212,87 +203,207 @@ def status():
     return {
         "model_ready": model_ready,
         "model_error": model_error,
-        "microphone": f"Raspberry Pi ALSA: {AUDIO_DEVICE}",
+        "microphone": "Windows default input" if WINDOWS else f"Raspberry Pi ALSA: {AUDIO_DEVICE}",
         "recording": is_recording,
         "processing": is_processing,
         "max_seconds": MAX_RECORD_SECONDS,
     }
 
 
+class RecordingRequest(BaseModel):
+    recording_id: str
+
+
+class SpeakRequest(BaseModel):
+    text: str
+
+
+class WindowsRecorder:
+    def __init__(self, path):
+        import sounddevice as sd
+        self.path = path
+        self.chunks = []
+        self.frames = 0
+        self.stream = sd.RawInputStream(samplerate=16000, channels=1,
+                                        dtype="int16", callback=self.callback)
+        self.stream.start()
+
+    def callback(self, indata, frames, time_info, status):
+        remaining = MAX_RECORD_SECONDS * 16000 - self.frames
+        take = min(frames, remaining)
+        if take > 0:
+            self.chunks.append(bytes(indata)[:take * 2])
+            self.frames += take
+
+    def finish(self):
+        try:
+            self.stream.stop()
+        finally:
+            self.stream.close()
+        with wave.open(str(self.path), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(16000)
+            f.writeframes(b"".join(self.chunks))
+
+
+def finish_capture(active):
+    proc = active.process
+    if isinstance(proc, WindowsRecorder):
+        proc.finish()
+        return
+    try:
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGINT)
+        try:
+            _, err = proc.communicate(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate(timeout=2)
+            raise RuntimeError("Microphone could not stop cleanly")
+        if proc.returncode not in (0, 1, -signal.SIGINT, 130):
+            raise RuntimeError(f"ALSA capture failed: {err.decode(errors='replace')[-350:]}")
+    finally:
+        if proc.stderr:
+            proc.stderr.close()
+
+
+def purge_pending():
+    # Called under lock, only when no inference is running.
+    now = time.monotonic()
+    for key, (path, duration, created) in list(_pending.items()):
+        if now - created > 1800 or len(_pending) > 20:
+            path.unlink(missing_ok=True)
+            del _pending[key]
+
+
 @app.post("/api/record/start")
 def start_recording():
     global _active
     with _recording_lock:
-        if _active is not None or _processing:
-            raise HTTPException(409, "Another recording is already active or being processed")
+        if _processing:
+            raise HTTPException(409, "Another recording is being processed")
+        if _active is not None:
+            if time.monotonic() - _active.started <= MAX_RECORD_SECONDS + 3:
+                raise HTTPException(409, "Another recording is already active")
+            stale, _active = _active, None
+            try:
+                finish_capture(stale)
+            except Exception:
+                log.exception("Discarding stale recording")
+            finally:
+                stale.path.unlink(missing_ok=True)
+        purge_pending()
+        path = RECORDINGS_DIR / f"{secrets.token_hex(16)}.wav"
         try:
             get_model()
+            if WINDOWS:
+                proc = WindowsRecorder(path)
+            else:
+                command = ["arecord", "-q", "-D", AUDIO_DEVICE, "-f", AUDIO_FORMAT,
+                           "-c", str(AUDIO_CHANNELS), "-r", str(AUDIO_SAMPLE_RATE),
+                           "-t", "wav", "-d", str(MAX_RECORD_SECONDS), str(path)]
+                proc = subprocess.Popen(command, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.PIPE, start_new_session=True)
+                time.sleep(0.12)
+                if proc.poll() is not None:
+                    _, err = proc.communicate()
+                    raise RuntimeError(err.decode(errors="replace")[-350:])
+            _active = ActiveRecording(proc, path, time.monotonic())
         except Exception as exc:
+            path.unlink(missing_ok=True)
+            log.exception("Microphone start failed")
             raise HTTPException(503, str(exc)) from exc
-        file_path = RECORDINGS_DIR / f"{secrets.token_hex(16)}.wav"
-        command = [
-            "arecord", "-q", "-D", AUDIO_DEVICE, "-f", AUDIO_FORMAT,
-            "-c", str(AUDIO_CHANNELS), "-r", str(AUDIO_SAMPLE_RATE),
-            "-t", "wav", "-d", str(MAX_RECORD_SECONDS), str(file_path),
-        ]
-        try:
-            process = subprocess.Popen(
-                command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                start_new_session=True,
-            )
-        except FileNotFoundError as exc:
-            raise HTTPException(503, "arecord is missing; install alsa-utils") from exc
-        except OSError as exc:
-            raise HTTPException(503, f"Cannot start Raspberry Pi microphone: {exc}") from exc
-        # Let the recorder initialize; distinguish a failed ALSA configuration early.
-        time.sleep(0.12)
-        if process.poll() is not None:
-            error = (process.stderr.read().decode(errors="replace")[-350:]
-                     if process.stderr else "Unknown ALSA error")
-            file_path.unlink(missing_ok=True)
-            raise HTTPException(503, f"Microphone capture failed: {error}")
-        _active = ActiveRecording(process=process, path=file_path, started=time.monotonic())
     return {"recording": True, "max_seconds": MAX_RECORD_SECONDS}
 
 
-@app.post("/api/record/stop")
-def stop_recording():
+@app.post("/api/record/finish")
+def finish_recording():
     global _active, _processing
     with _recording_lock:
         if _active is None:
-            raise HTTPException(409, "No active recording. Press and hold the microphone button.")
-        active = _active
-        _active = None
+            raise HTTPException(409, "No active recording")
+        active, _active = _active, None
         _processing = True
-    duration = min(MAX_RECORD_SECONDS, time.monotonic() - active.started)
     try:
-        if active.process.poll() is None:
-            active.process.send_signal(signal.SIGINT)
-        try:
-            active.process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            active.process.kill()
-            active.process.wait(timeout=2)
-            raise RuntimeError("Microphone could not stop cleanly; recording discarded")
+        finish_capture(active)
+        with wave.open(str(active.path), "rb") as f:
+            duration = f.getnframes() / f.getframerate()
         if duration < 0.17:
-            raise ValueError("Recording too short. Press and hold while speaking.")
-        if not active.path.is_file() or active.path.stat().st_size < 150:
-            diagnostic = (active.process.stderr.read().decode(errors="replace")[-250:]
-                          if active.process.stderr else "")
-            raise RuntimeError(f"No usable audio was captured. {diagnostic}")
-        prediction = analyze_audio(active.path)
-        return save_prediction(active.path, duration, prediction)
-    except (RuntimeError, ValueError, OSError) as exc:
+            raise ValueError("Recording too short")
+        key = active.path.stem
+        with _recording_lock:
+            _pending[key] = (active.path, duration, time.monotonic())
+        return {"recording_id": key, "audio_url": f"/api/record/draft/{key}/audio"}
+    except Exception as exc:
         active.path.unlink(missing_ok=True)
+        log.exception("Recording finish failed")
         raise HTTPException(422, str(exc)) from exc
-    except Exception:
-        active.path.unlink(missing_ok=True)
-        raise
     finally:
-        if active.process.stderr:
-            active.process.stderr.close()
         with _recording_lock:
             _processing = False
+
+
+@app.get("/api/record/draft/{key}/audio")
+def draft_audio(key: str):
+    with _recording_lock:
+        item = _pending.get(key)
+    if not item or not item[0].is_file():
+        raise HTTPException(404, "Recording expired")
+    return FileResponse(item[0], media_type="audio/wav")
+
+
+@app.post("/api/record/process")
+def process_recording(body: RecordingRequest):
+    global _processing
+    with _recording_lock:
+        if _processing or _active is not None:
+            raise HTTPException(409, "Another recording is active or processing")
+        item = _pending.get(body.recording_id)
+        if not item:
+            raise HTTPException(404, "Recording expired; record again")
+        _processing = True
+    try:
+        path, duration, _ = item
+        result = save_prediction(path, duration, analyze_audio(path))
+        with _recording_lock:
+            _pending.pop(body.recording_id, None)
+        return result
+    except Exception as exc:
+        log.exception("Recognition failed")
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        with _recording_lock:
+            _processing = False
+
+
+@app.post("/api/speak")
+def speak(body: SpeakRequest):
+    text = body.text.strip()
+    if not text or len(text) > 500:
+        raise HTTPException(422, "Invalid speech text")
+    if not PIPER_MODEL.is_file() or not Path(str(PIPER_MODEL) + ".json").is_file():
+        raise HTTPException(503, "Piper ONNX model or ONNX JSON configuration is missing")
+    if not _speak_lock.acquire(blocking=False):
+        raise HTTPException(409, "Speech already playing")
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "speech.wav"
+            subprocess.run([sys.executable, "-m", "piper", "--model", str(PIPER_MODEL),
+                            "--output_file", str(path)], input=text + "\n", text=True,
+                           encoding="utf-8", capture_output=True, timeout=30, check=True)
+            if WINDOWS:
+                import winsound
+                winsound.PlaySound(str(path), winsound.SND_FILENAME)
+            else:
+                subprocess.run(["aplay", "-q", "-D", os.environ.get("CLEF_PLAYBACK_DEVICE", "default"), str(path)],
+                               capture_output=True, check=True, timeout=30)
+        return {"spoken": True}
+    except Exception as exc:
+        log.exception("Speech output failed")
+        raise HTTPException(503, str(exc)) from exc
+    finally:
+        _speak_lock.release()
 
 
 @app.get("/api/history")
@@ -334,3 +445,156 @@ def history_audio(recording_id: int):
         raise HTTPException(404, "Recorded audio file is missing")
     return FileResponse(file_path, media_type="audio/wav", filename=filename,
                         content_disposition_type="inline")
+
+
+# --------------------------------------------------------------------------- V3 adaptive learning
+class ConfirmRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=120)
+    how: Literal["confirmed", "corrected", "typed"] = "confirmed"
+
+
+class ExpressionRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=120)
+
+
+class ActiveRequest(BaseModel):
+    active: bool
+
+
+def history_recording(recording_id: int) -> tuple[sqlite3.Row, Path]:
+    with sqlite3.connect(DB_FILE, timeout=10) as connection:
+        connection.row_factory = sqlite3.Row
+        row = connection.execute("SELECT * FROM recordings WHERE id = ?", (recording_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Recording not found")
+    filename = row["filename"]
+    if Path(filename).name != filename or not filename.endswith(".wav"):
+        raise HTTPException(404, "Invalid recording file")
+    path = RECORDINGS_DIR / filename
+    if not path.is_file():
+        raise HTTPException(404, "Recorded audio file is missing")
+    return row, path
+
+
+@app.post("/api/history/{recording_id}/confirm")
+def confirm_recording(recording_id: int, body: ConfirmRequest):
+    """The ONLY way a recording becomes a labelled example (learning safeguard)."""
+    row, path = history_recording(recording_id)
+    with _recording_lock:
+        if _processing:
+            raise HTTPException(409, "Please wait for the current recording to finish processing")
+    try:
+        result = engine.confirm(recording_id, path, body.text, body.how,
+                                json.loads(row["candidates_json"]), row["status"])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    with sqlite3.connect(DB_FILE, timeout=10) as connection:
+        connection.execute("UPDATE recordings SET confirmed_text = ?, confirmed_at = ? WHERE id = ?",
+                           (result["text"], datetime.now(timezone.utc).isoformat(), recording_id))
+        connection.commit()
+    return result
+
+
+@app.delete("/api/history/{recording_id}/confirm")
+def unconfirm_recording(recording_id: int):
+    """Undo a confirmation: the recording is removed from the personal memory."""
+    history_recording(recording_id)
+    example = engine.memory.history_example(recording_id)
+    if example:
+        engine.delete_example(example["id"])
+    with sqlite3.connect(DB_FILE, timeout=10) as connection:
+        connection.execute("UPDATE recordings SET confirmed_text = NULL, confirmed_at = NULL WHERE id = ?", (recording_id,))
+        connection.commit()
+    return {"removed": bool(example)}
+
+
+@app.get("/api/expressions")
+def list_expressions(include_hidden: bool = False):
+    return {"expressions": engine.memory.expressions(include_inactive=include_hidden)}
+
+
+@app.post("/api/expressions")
+def add_expression(body: ExpressionRequest):
+    try:
+        row, created = engine.add_expression(body.text)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"expression": row, "created": created}
+
+
+@app.patch("/api/expressions/{expression_id}")
+def set_expression_active(expression_id: int, body: ActiveRequest):
+    try:
+        engine.set_active(expression_id, body.active)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return {"active": body.active}
+
+
+@app.delete("/api/expressions/{expression_id}")
+def delete_expression(expression_id: int):
+    try:
+        return {"result": engine.delete_expression(expression_id)}
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.get("/api/expressions/{expression_id}/recordings")
+def expression_recordings(expression_id: int):
+    if not engine.memory.expression(expression_id):
+        raise HTTPException(404, "Expression not found")
+    rows = engine.memory.examples(expression_id)
+    for r in rows:
+        r["audio_url"] = f"/api/learned/{r['id']}/audio"
+    return {"recordings": rows}
+
+
+@app.get("/api/learned/{example_id}/audio")
+def learned_audio(example_id: int):
+    try:
+        path = engine.memory.example_audio(example_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return FileResponse(path, media_type="audio/wav", content_disposition_type="inline")
+
+
+def sync_history_confirmation(history_id, text):
+    """Keep the history list consistent when a learned recording is relabelled or deleted."""
+    if history_id is None:
+        return
+    with sqlite3.connect(DB_FILE, timeout=10) as connection:
+        connection.execute("UPDATE recordings SET confirmed_text = ?, confirmed_at = ? WHERE id = ?",
+                           (text, datetime.now(timezone.utc).isoformat() if text else None, history_id))
+        connection.commit()
+
+
+@app.post("/api/learned/{example_id}/relabel")
+def relabel_learned(example_id: int, body: ExpressionRequest):
+    history_id = engine.memory.example_history_id(example_id)
+    try:
+        row = engine.relabel_example(example_id, body.text)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    sync_history_confirmation(history_id, row["display"])
+    return {"expression": row}
+
+
+@app.delete("/api/learned/{example_id}")
+def delete_learned(example_id: int):
+    history_id = engine.memory.example_history_id(example_id)
+    try:
+        engine.delete_example(example_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    sync_history_confirmation(history_id, None)
+    return {"deleted": True}
+
+
+@app.get("/api/learning")
+def learning_stats():
+    try:
+        return engine.stats()
+    except Exception as exc:
+        raise HTTPException(503, str(exc)) from exc
