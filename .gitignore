@@ -7,12 +7,15 @@ augmented_preview/
 *.wav
 *.mp3
 
-# ---- Models and training outputs: too large for git; copy them to the Pi separately ----
-output/
+# ---- Models and training outputs ----
+output/*
 models/
 training/*work*/
 *.safetensors
 *.bin
+# ...except the deployed model, shared through Git LFS (.gitattributes) so the Pi can pull it
+!output/ctc_cleftalk_augmented/
+!output/ctc_cleftalk_augmented/**
 
 # ---- Android test app (separate prototype, built on the laptop) ----
 testApp/

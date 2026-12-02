@@ -76,6 +76,25 @@ The `clef-learning` thread only runs when nothing is recording, processing, or s
 
 Variants are stored as embedding plus recipe (a few hundred bytes of JSON), not as WAV files. They are regenerated deterministically whenever the model changes.
 
+## Raspberry Pi setup
+
+The deployed model (`output/ctc_cleftalk_augmented`, including `clef_embedding_reference.npz`) is in the
+repository. Its 361 MB weights file is stored with **Git LFS**, so install Git LFS **before** cloning:
+
+```bash
+sudo apt install git-lfs && git lfs install
+git clone https://github.com/TronCM143/clefTalk.git && cd clefTalk
+ls -lh output/ctc_cleftalk_augmented/model.safetensors   # must be ~361 MB, not a 134-byte pointer
+# if it is a pointer (Git LFS was missing when cloning): git lfs pull
+
+python3 -m venv .venv && . .venv/bin/activate
+python -m pip install -r requirements.txt
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+Later updates: `git pull` (it also fetches a new model if one was pushed). When the model changes, the
+memory re-embeds itself in the background.
+
 ## Operating it
 
 ```powershell
