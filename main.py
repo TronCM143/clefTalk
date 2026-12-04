@@ -32,6 +32,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from adaptive_learning import AdaptiveEngine
+import speech_output
+import status_leds
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("CLEF_DATA_DIR", str(BASE_DIR / "data"))).resolve()
@@ -55,6 +57,7 @@ class ActiveRecording:
     process: object
     path: Path
     started: float
+    source: str = "web"
 
 
 _active: ActiveRecording | None = None
@@ -62,6 +65,9 @@ _recording_lock = threading.Lock()
 _processing = False
 _pending = {}
 _speak_lock = threading.Lock()
+_pending_source: dict[str, str] = {}   # draft key -> "web" | "button"
+_last_result: dict | None = None        # newest recognition, so the screen can follow the buttons
+buttons = None                          # gpio_buttons module once started
 
 
 def init_storage() -> None:
@@ -102,13 +108,49 @@ engine = AdaptiveEngine(MODEL_DIR, DATA_DIR, busy=_device_busy)
 @asynccontextmanager
 async def lifespan(_app):
     engine.start()      # background augmentation / re-embedding, only while the device is idle
+    _start_hardware()
     try:
         yield
     finally:
+        _stop_hardware()
         engine.stop()
 
 
 app = FastAPI(title="ClefTalk", docs_url=None, redoc_url=None, lifespan=lifespan)
+app.include_router(speech_output.router)   # /api/volume, /api/speak/stop
+
+
+# ---- Raspberry Pi status LEDs and GPIO buttons ------------------------------
+
+def _start_hardware() -> None:
+    global buttons
+    try:
+        get_model()
+        status_leds.ready()
+    except Exception as exc:
+        log.warning("Recognition model not ready: %s", exc)
+        status_leds.error()
+    try:
+        import gpio_buttons
+        gpio_buttons.start(sys.modules[__name__])
+        buttons = gpio_buttons if gpio_buttons.enabled() else None
+    except Exception:
+        log.exception("GPIO buttons unavailable")
+
+
+def _stop_hardware() -> None:
+    if buttons:
+        buttons.stop()
+    status_leds.close()
+
+
+def _latest_draft() -> dict | None:
+    """Newest recording that is waiting to be processed (called under _recording_lock)."""
+    if not _pending:
+        return None
+    key = max(_pending, key=lambda k: _pending[k][2])
+    return {"recording_id": key, "audio_url": f"/api/record/draft/{key}/audio",
+            "source": _pending_source.get(key, "web")}
 
 
 def get_model():
@@ -200,12 +242,19 @@ def status():
     with _recording_lock:
         is_recording = _active is not None
         is_processing = _processing
+        draft = _latest_draft()
+        last = _last_result
     return {
         "model_ready": model_ready,
         "model_error": model_error,
         "microphone": "Windows default input" if WINDOWS else f"Raspberry Pi ALSA: {AUDIO_DEVICE}",
         "recording": is_recording,
         "processing": is_processing,
+        "speaking": _speak_lock.locked(),
+        "volume": speech_output.get_volume(),
+        "draft": draft,
+        "last_result": last,
+        "buttons": buttons is not None,
         "max_seconds": MAX_RECORD_SECONDS,
     }
 
@@ -279,6 +328,10 @@ def purge_pending():
 
 @app.post("/api/record/start")
 def start_recording():
+    return begin_recording("web")
+
+
+def begin_recording(source: str = "web") -> dict:
     global _active
     with _recording_lock:
         if _processing:
@@ -309,10 +362,12 @@ def start_recording():
                 if proc.poll() is not None:
                     _, err = proc.communicate()
                     raise RuntimeError(err.decode(errors="replace")[-350:])
-            _active = ActiveRecording(proc, path, time.monotonic())
+            _active = ActiveRecording(proc, path, time.monotonic(), source)
+            status_leds.recording()
         except Exception as exc:
             path.unlink(missing_ok=True)
             log.exception("Microphone start failed")
+            status_leds.error()
             raise HTTPException(503, str(exc)) from exc
     return {"recording": True, "max_seconds": MAX_RECORD_SECONDS}
 
@@ -334,10 +389,13 @@ def finish_recording():
         key = active.path.stem
         with _recording_lock:
             _pending[key] = (active.path, duration, time.monotonic())
+            _pending_source[key] = active.source
+        status_leds.ready()
         return {"recording_id": key, "audio_url": f"/api/record/draft/{key}/audio"}
     except Exception as exc:
         active.path.unlink(missing_ok=True)
         log.exception("Recording finish failed")
+        status_leds.error()
         raise HTTPException(422, str(exc)) from exc
     finally:
         with _recording_lock:
@@ -355,19 +413,28 @@ def draft_audio(key: str):
 
 @app.post("/api/record/process")
 def process_recording(body: RecordingRequest):
-    global _processing
+    return process_draft(body.recording_id, "web")
+
+
+def process_draft(recording_id: str, source: str = "web") -> dict:
+    global _processing, _last_result
     with _recording_lock:
         if _processing or _active is not None:
             raise HTTPException(409, "Another recording is active or processing")
-        item = _pending.get(body.recording_id)
+        item = _pending.get(recording_id)
         if not item:
             raise HTTPException(404, "Recording expired; record again")
         _processing = True
+    status_leds.processing()
+    failed = True
     try:
         path, duration, _ = item
         result = save_prediction(path, duration, analyze_audio(path))
         with _recording_lock:
-            _pending.pop(body.recording_id, None)
+            _pending.pop(recording_id, None)
+            _pending_source.pop(recording_id, None)
+            _last_result = {**result, "source": source}
+        failed = False
         return result
     except Exception as exc:
         log.exception("Recognition failed")
@@ -375,6 +442,42 @@ def process_recording(body: RecordingRequest):
     finally:
         with _recording_lock:
             _processing = False
+        status_leds.error() if failed else status_leds.ready()
+
+
+def process_latest(source: str = "button") -> dict:
+    """PROCESS button: recognise the newest waiting recording."""
+    with _recording_lock:
+        draft = _latest_draft()
+    if draft is None:
+        raise HTTPException(409, "No recording to process; record first")
+    return process_draft(draft["recording_id"], source)
+
+
+def cancel_all() -> dict:
+    """STOP button: discard the recording in progress and waiting drafts, stop speech."""
+    global _active
+    with _recording_lock:
+        active, _active = _active, None
+        drafts = [] if _processing else list(_pending)
+        for key in drafts:
+            _pending.pop(key)[0].unlink(missing_ok=True)
+            _pending_source.pop(key, None)
+    if active is not None:
+        try:
+            finish_capture(active)
+        except Exception:
+            pass
+        active.path.unlink(missing_ok=True)
+    stopped = speech_output.stop_speaking()
+    status_leds.ready()
+    return {"cancelled_recording": active is not None, "discarded_drafts": len(drafts),
+            "stopped_speech": stopped}
+
+
+@app.post("/api/record/cancel")
+def cancel_route():
+    return cancel_all()
 
 
 @app.post("/api/speak")
@@ -387,6 +490,8 @@ def speak(body: SpeakRequest):
     if not _speak_lock.acquire(blocking=False):
         raise HTTPException(409, "Speech already playing")
     try:
+        if not WINDOWS:
+            return {"spoken": speech_output.speak_text(text)}
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "speech.wav"
             subprocess.run([sys.executable, "-m", "piper", "--model", str(PIPER_MODEL),

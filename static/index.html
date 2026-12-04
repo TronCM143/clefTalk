@@ -1269,6 +1269,44 @@
         }
         init();
     </script>
+    <script>
+        // Keep the screen in step with the physical GPIO buttons (polls the Pi once a second).
+        'use strict';
+        (() => {
+            let first = true, lastResultId = null, lastVolume = null, btnRec = false, btnProc = false, btnSpeak = false;
+            async function poll() {
+                let d;
+                try { d = await api('/api/status') } catch { return }
+                if (d.recording && !press && !btnRec) {
+                    btnRec = true; draft = null; error(); $('preview').pause();
+                    live(true); $('recordLabel').textContent = 'Recording… (button)';
+                    status('Release the button to finish'); sync();
+                } else if (!d.recording && btnRec) {
+                    btnRec = false; live(false); $('recordLabel').textContent = 'Hold to record';
+                    status('Ready to record');
+                }
+                if (!press && !busy) {
+                    if (d.draft && d.draft.source === 'button' && (!draft || draft.recording_id !== d.draft.recording_id)) {
+                        draft = d.draft; $('preview').src = d.draft.audio_url; status('Recording ready'); sync();
+                    } else if (!d.draft && draft) {
+                        draft = null; sync();  // processed by button or cancelled with STOP
+                    }
+                }
+                if (d.processing && !busy && !btnProc) { btnProc = true; if (!$('loading').open) $('loading').showModal() }
+                else if (!d.processing && btnProc) { btnProc = false; if ($('loading').open) $('loading').close() }
+                if (d.speaking && !speaking && !btnSpeak) { btnSpeak = true; speaking = true; sync() }
+                else if (!d.speaking && btnSpeak) { btnSpeak = false; speaking = false; sync() }
+                const r = d.last_result;
+                if (r && r.id !== lastResultId) {
+                    if (!first && r.source === 'button') { status('Ready to record'); showResult(r); history() }
+                    lastResultId = r.id;
+                }
+                if (!first && d.volume !== lastVolume) status('Volume ' + d.volume + '%');
+                lastVolume = d.volume; first = false;
+            }
+            setInterval(poll, 1000); poll();
+        })();
+    </script>
 </body>
 
 </html>

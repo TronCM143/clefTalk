@@ -10,3 +10,5 @@ soundfile>=0.12
 # V2/V3 recognition on the device (CPU wheels exist for Raspberry Pi 5 / aarch64).
 torch>=2.6,<3
 transformers>=4.48,<5
+# Raspberry Pi status LEDs and buttons (optional; the app runs without them)
+gpiozero>=2.0; platform_machine == "aarch64"
