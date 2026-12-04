@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=ClefTalk Kiosk
+Comment=Open the ClefTalk UI full screen while the server (GPIO 17 switch) is on
+Exec=/home/cleftalk/.local/bin/cleftalk-kiosk.sh
+X-GNOME-Autostart-enabled=true

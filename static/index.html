@@ -843,6 +843,9 @@
             }
         }
     </style>
+    <!-- Kiosk (opened as /?kiosk by cleftalk-kiosk.sh): hide the mouse cursor -->
+    <style>html.kiosk, html.kiosk * { cursor: none !important; }</style>
+    <script>if (new URLSearchParams(location.search).has("kiosk")) document.documentElement.classList.add("kiosk");</script>
 </head>
 
 <body>
