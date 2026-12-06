@@ -1,0 +1,58 @@
+# ClefTalk audio: Google voiceHAT card (I2S) = INMP441 mic + MAX98357A amp.
+# Installed from proj/clefTalk/deploy/asoundrc (cp deploy/asoundrc ~/.asoundrc).
+#
+# The card only runs S32_LE / 2 ch / 48 kHz, for both directions. dmix and dsnoop
+# keep it open in that format and let several programs share it, so recording,
+# speech and playback never fail with "Device or resource busy".
+# The INMP441 is on the LEFT channel; the right channel is unconnected (junk),
+# so the mic is taken from the left channel only, as mono.
+
+pcm.voicehat_speaker {
+    type dmix
+    ipc_key 52641
+    ipc_perm 0660
+    slave {
+        pcm "hw:CARD=sndrpigooglevoi,DEV=0"
+        format S32_LE
+        rate 48000
+        channels 2
+        period_size 1024
+        buffer_size 8192
+    }
+}
+
+pcm.voicehat_capture {
+    type dsnoop
+    ipc_key 52642
+    ipc_perm 0660
+    slave {
+        pcm "hw:CARD=sndrpigooglevoi,DEV=0"
+        format S32_LE
+        rate 48000
+        channels 2
+        period_size 1024
+        buffer_size 8192
+    }
+}
+
+# Mono mic = left channel of the I2S frame, x6 (+16 dB): the INMP441 is quiet
+# (room noise ~ -59 dBFS). The recognizer normalises level; this makes replays audible.
+pcm.voicehat_mic {
+    type route
+    slave {
+        pcm "voicehat_capture"
+        channels 2
+    }
+    ttable.0.0 6
+}
+
+pcm.!default {
+    type asym
+    playback.pcm "plug:voicehat_speaker"
+    capture.pcm "plug:voicehat_mic"
+}
+
+ctl.!default {
+    type hw
+    card sndrpigooglevoi
+}

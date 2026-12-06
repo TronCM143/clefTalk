@@ -338,6 +338,73 @@ class SpeechMemory:
                     pass
         return removed
 
+    # ---------------- resets (Vocabulary > Settings) ----------------
+    def clear_learning(self):
+        """Forget every learned recording, its variants and the accuracy log. Vocabulary is kept.
+        Returns the history ids that were learned (so the app can clear their confirmations)."""
+        files = self._audio_files("1=1", ())
+        with self.lock, self.connect() as c:
+            history_ids = [r[0] for r in c.execute(
+                "SELECT history_id FROM examples WHERE parent_id IS NULL AND history_id IS NOT NULL")]
+            n = len(history_ids) + c.execute(
+                "SELECT COUNT(*) FROM examples WHERE parent_id IS NULL AND history_id IS NULL").fetchone()[0]
+            c.execute("DELETE FROM examples")      # recordings and their variants
+            c.execute("DELETE FROM outcomes")
+            self._changed()
+        self._unlink(files)
+        self.sweep_orphans()
+        return n, history_ids
+
+    def clear_augmented(self):
+        """Delete augmented variants; the background worker regenerates them while idle."""
+        with self.lock, self.connect() as c:
+            n = c.execute("DELETE FROM examples WHERE parent_id IS NOT NULL").rowcount
+            c.execute("UPDATE examples SET augmented_at=NULL WHERE parent_id IS NULL")
+            self._changed()
+        return n
+
+    def clear_outcomes(self):
+        with self.lock, self.connect() as c:
+            n = c.execute("DELETE FROM outcomes").rowcount
+        return n
+
+    def detach_history(self, history_ids=None):
+        """The history list was cleared: learned recordings keep their own audio copy."""
+        with self.lock, self.connect() as c:
+            if history_ids is None:
+                c.execute("UPDATE examples SET history_id=NULL")
+            else:
+                c.executemany("UPDATE examples SET history_id=NULL WHERE history_id=?",
+                              [(h,) for h in history_ids])
+
+    def reset_vocabulary(self):
+        """Delete user-added expressions (with their learned recordings) and restore hidden base ones.
+        Returns (deleted, restored, history ids whose confirmation was removed)."""
+        files = self._audio_files("expression_id IN (SELECT id FROM expressions WHERE source='user')", ())
+        with self.lock, self.connect() as c:
+            history_ids = [r[0] for r in c.execute("""
+                SELECT history_id FROM examples WHERE parent_id IS NULL AND history_id IS NOT NULL
+                  AND expression_id IN (SELECT id FROM expressions WHERE source='user')""")]
+            c.execute("DELETE FROM outcomes WHERE expression_id IN (SELECT id FROM expressions WHERE source='user')")
+            deleted = c.execute("DELETE FROM expressions WHERE source='user'").rowcount
+            restored = c.execute("UPDATE expressions SET active=1, updated_at=? WHERE active=0", (now(),)).rowcount
+            self._changed()
+        self._unlink(files)
+        return deleted, restored, history_ids
+
+    def storage(self):
+        with self.connect() as c:
+            q = lambda sql: c.execute(sql).fetchone()[0]
+            info = dict(
+                learned_recordings=q("SELECT COUNT(*) FROM examples WHERE parent_id IS NULL"),
+                augmented=q("SELECT COUNT(*) FROM examples WHERE parent_id IS NOT NULL"),
+                outcomes=q("SELECT COUNT(*) FROM outcomes"),
+                user_expressions=q("SELECT COUNT(*) FROM expressions WHERE source='user'"),
+                hidden_expressions=q("SELECT COUNT(*) FROM expressions WHERE active=0"),
+            )
+        info["learned_bytes"] = sum(f.stat().st_size for f in self.audio_dir.glob("*.wav") if f.is_file())
+        return info
+
     # ---------------- background work queue ----------------
     def next_to_augment(self):
         with self.connect() as c:

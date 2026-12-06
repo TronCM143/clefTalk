@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ClefTalk – System Guide</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm; }
+  body { font: 10.5pt/1.45 "DejaVu Sans", Arial, sans-serif; color: #1d2330; }
+  h1 { font-size: 22pt; margin: 0 0 2pt; }
+  h2 { font-size: 14pt; margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 2px solid #2f6fdb; break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 12pt 0 4pt; break-after: avoid; }
+  p, ul, ol { margin: 4pt 0; }
+  li { margin: 1.5pt 0; }
+  table { width: 100%; border-collapse: collapse; margin: 6pt 0; font-size: 9.8pt; break-inside: avoid; }
+  th, td { border: 1px solid #cfd5df; padding: 3.5pt 6pt; text-align: left; vertical-align: top; }
+  th { background: #eef2f8; }
+  code, pre { font-family: "DejaVu Sans Mono", monospace; font-size: 9pt; }
+  pre { background: #f4f6fa; border: 1px solid #dde2ea; padding: 6pt 8pt; white-space: pre-wrap; break-inside: avoid; margin: 5pt 0; }
+  .sub { color: #5b6475; margin: 0 0 10pt; }
+  .dot { display: inline-block; width: 9pt; height: 9pt; border-radius: 50%; vertical-align: -1pt; margin-right: 3pt; }
+  .r { background: #e0302f; } .g { background: #22a447; } .b { background: #2f6fdb; }
+  .note { background: #fff7e0; border-left: 3px solid #e0a400; padding: 5pt 8pt; margin: 6pt 0; }
+  .toc { columns: 2; font-size: 10pt; }
+  .page { break-before: page; }
+</style>
+</head>
+<body>
+
+<h1>ClefTalk – System Guide</h1>
+<p class="sub">Offline speech helper for cleft-palate speech on a Raspberry Pi 5. Wiring, LEDs, how it works, and how to use each function.</p>
+
+<ol class="toc">
+  <li>Parts</li>
+  <li>Pin connections</li>
+  <li>Status LEDs</li>
+  <li>How it works</li>
+  <li>Tutorials</li>
+  <li>Settings</li>
+  <li>Installation</li>
+  <li>Troubleshooting</li>
+  <li>Files</li>
+</ol>
+
+<h2>1. Parts</h2>
+<table>
+  <tr><th>Part</th><th>Job</th></tr>
+  <tr><td>Raspberry Pi 5</td><td>Runs the server, the AI model and the screen UI</td></tr>
+  <tr><td>INMP441 I2S microphone</td><td>Records the voice</td></tr>
+  <tr><td>MAX98357A I2S amplifier + speaker</td><td>Speaks the recognised phrase (Piper voice)</td></tr>
+  <tr><td>Touch screen (HDMI/DSI)</td><td>Full-screen ClefTalk app (kiosk)</td></tr>
+  <tr><td>Toggle switch</td><td>Turns ClefTalk on/off (GPIO 17)</td></tr>
+  <tr><td>5 push buttons</td><td>Record, Process, Volume up, Volume down, Stop</td></tr>
+  <tr><td>3 LEDs (red, green, blue) + 3 resistors (220–330 Ω)</td><td>Show what ClefTalk is doing</td></tr>
+</table>
+
+<h2>2. Pin connections</h2>
+<p>GPIO = Broadcom number used in code. Pin = physical header pin.</p>
+
+<h3>Buttons and switch</h3>
+<p>Wire one leg to the GPIO pin and the other leg to any GND. No resistor needed (internal pull-up).</p>
+<table>
+  <tr><th>Control</th><th>GPIO</th><th>Pin</th><th>Action</th></tr>
+  <tr><td>Power switch</td><td>17</td><td>11</td><td>ON = start ClefTalk, OFF = stop it</td></tr>
+  <tr><td>RECORD</td><td>5</td><td>29</td><td>Hold to record, release to finish</td></tr>
+  <tr><td>PROCESS</td><td>6</td><td>31</td><td>Recognise the last recording and speak the best match</td></tr>
+  <tr><td>VOLUME UP</td><td>13</td><td>33</td><td>+10 %, says the new level</td></tr>
+  <tr><td>VOLUME DOWN</td><td>25</td><td>22</td><td>−10 %, says the new level</td></tr>
+  <tr><td>STOP</td><td>26</td><td>37</td><td>Cancel recording / discard draft / stop speaking</td></tr>
+</table>
+
+<h3>LEDs</h3>
+<p>GPIO → resistor → LED long leg (+). LED short leg (−) → GND.</p>
+<table>
+  <tr><th>LED</th><th>GPIO</th><th>Pin</th></tr>
+  <tr><td><span class="dot r"></span>Red</td><td>23</td><td>16</td></tr>
+  <tr><td><span class="dot g"></span>Green</td><td>22</td><td>15</td></tr>
+  <tr><td><span class="dot b"></span>Blue</td><td>27</td><td>13</td></tr>
+</table>
+
+<h3>Microphone and amplifier (I2S, shared clock)</h3>
+<table>
+  <tr><th>Signal</th><th>GPIO</th><th>Pin</th><th>INMP441 mic</th><th>MAX98357A amp</th></tr>
+  <tr><td>Bit clock</td><td>18</td><td>12</td><td>SCK</td><td>BCLK</td></tr>
+  <tr><td>Word select</td><td>19</td><td>35</td><td>WS</td><td>LRC</td></tr>
+  <tr><td>Data in (mic → Pi)</td><td>20</td><td>38</td><td>SD</td><td>–</td></tr>
+  <tr><td>Data out (Pi → amp)</td><td>21</td><td>40</td><td>–</td><td>DIN</td></tr>
+  <tr><td>Amp enable</td><td>4</td><td>7</td><td>–</td><td>SD</td></tr>
+  <tr><td>Power</td><td>–</td><td>1 (3.3 V) / 2 (5 V)</td><td>VDD → 3.3 V</td><td>VIN → 5 V</td></tr>
+  <tr><td>Ground</td><td>–</td><td>any GND</td><td>GND, L/R → GND</td><td>GND</td></tr>
+</table>
+<p>The mic's L/R pin goes to GND so it sends on the <b>left</b> channel (the software only reads left). Speaker goes to the amp's + and − terminals.</p>
+<p>GND pins: 6, 9, 14, 20, 25, 30, 34, 39.</p>
+
+<h3>Change a pin</h3>
+<p>Set an environment variable in the service (no code change): <code>CLEF_LED_RED</code>, <code>CLEF_LED_GREEN</code>, <code>CLEF_LED_BLUE</code>, <code>CLEF_BTN_RECORD</code>, <code>CLEF_BTN_PROCESS</code>, <code>CLEF_BTN_VOL_UP</code>, <code>CLEF_BTN_VOL_DOWN</code>, <code>CLEF_BTN_STOP</code>. Buttons wired to 3.3 V instead of GND: <code>CLEF_BTN_PULL=down</code>.</p>
+
+<h2 class="page">3. Status LEDs</h2>
+<h3>Default signals</h3>
+<table>
+  <tr><th>State</th><th>LED</th><th>Pattern</th><th>Meaning</th></tr>
+  <tr><td>Ready</td><td><span class="dot g"></span>Green</td><td>Solid</td><td>Idle, waiting</td></tr>
+  <tr><td>Recording</td><td><span class="dot r"></span>Red</td><td>Solid</td><td>Mic is capturing (RECORD held)</td></tr>
+  <tr><td>Processing</td><td><span class="dot b"></span>Blue</td><td>Solid</td><td>AI is recognising</td></tr>
+  <tr><td>Speaking</td><td><span class="dot g"></span>Green</td><td>Solid</td><td>Speech or replay playing</td></tr>
+  <tr><td>Learned</td><td><span class="dot g"></span>Green</td><td>Fast blink, 1.3 s</td><td>A recording was confirmed and saved</td></tr>
+  <tr><td>Error</td><td><span class="dot r"></span>Red</td><td>Fast blink, 1.3 s</td><td>Something failed; device goes back to Ready</td></tr>
+  <tr><td>All off</td><td>–</td><td>–</td><td>ClefTalk is off (switch OFF) or LEDs disabled</td></tr>
+</table>
+
+<h3>Patterns</h3>
+<table>
+  <tr><th>Pattern</th><th>Timing</th></tr>
+  <tr><td>Solid</td><td>Always on</td></tr>
+  <tr><td>Slow blink</td><td>0.8 s on / 0.8 s off</td></tr>
+  <tr><td>Blink</td><td>0.35 s on / 0.35 s off</td></tr>
+  <tr><td>Fast blink</td><td>0.12 s on / 0.12 s off</td></tr>
+  <tr><td>Off</td><td>Nothing lights</td></tr>
+</table>
+
+<h3>Change the LED signals</h3>
+<ol>
+  <li>Open <b>Vocabulary → ⚙ Settings → Signal LEDs</b>.</li>
+  <li>For each state pick the colours (one or more) and a pattern.</li>
+  <li>Press <b>Test</b> to preview it on the real LEDs (2.5 s).</li>
+  <li>Use the <b>Status LEDs</b> switch to turn all LEDs off. <b>Restore default signals</b> resets the table above.</li>
+</ol>
+
+<h2>4. How it works</h2>
+<pre>Switch ON (GPIO 17)
+  └─ switch-controller.service starts cleftalk.service (web server, port 8000)
+       └─ kiosk script sees the server and opens the app full screen
+            LEDs: green = ready
+
+Record  →  Process  →  5 candidates  →  Confirm / correct  →  Speak  →  Learn
+ (red)      (blue)      (on screen)       (green flash)       (green)   (idle)</pre>
+<ol>
+  <li><b>Record</b>: mic audio is saved as a draft (16 kHz, mono).</li>
+  <li><b>Process</b>: the Wav2Vec2 model scores every expression in the vocabulary. Three scores are fused: acoustic (30 %), personal memory (50 %), text similarity (20 %).</li>
+  <li><b>Result</b>: the top 5 candidates are shown. Status is <i>match</i>, <i>ambiguous</i> or <i>unknown</i>.</li>
+  <li><b>Confirm</b>: only a recording the user confirms is learned. Predictions alone never teach the system.</li>
+  <li><b>Speak</b>: the phrase is spoken with the offline Piper voice.</li>
+  <li><b>Background learning</b>: when idle for 4 s, ClefTalk makes 8 practice variants (speed, pitch, noise, room) of each confirmed recording.</li>
+</ol>
+<p>Everything runs offline. Data is stored in <code>data/</code> (SQLite + audio).</p>
+
+<h2 class="page">5. Tutorials</h2>
+
+<h3>5.1 Turn on / off</h3>
+<ol>
+  <li>Flip the switch ON. Wait ~20–40 s. The app opens full screen and the green LED lights.</li>
+  <li>Flip the switch OFF. The app closes and the LEDs go off.</li>
+</ol>
+<div class="note">To power down the Pi itself, shut it down first (<code>sudo poweroff</code>). Pulling power can lose recent files.</div>
+
+<h3>5.2 Say something (buttons only)</h3>
+<ol>
+  <li>Hold <b>RECORD</b>, speak, release. (Red LED while held.)</li>
+  <li>Press <b>PROCESS</b>. (Blue LED.)</li>
+  <li>ClefTalk speaks the best match. (Green.)</li>
+  <li>Wrong recording? Press <b>STOP</b> and record again.</li>
+</ol>
+
+<h3>5.3 Say something (screen)</h3>
+<ol>
+  <li>Press and hold <b>Hold to record</b>, speak, release.</li>
+  <li>Optional: <b>▷ Replay</b> to hear the recording.</li>
+  <li>Tap <b>Process</b>. The "What did you say?" window shows 5 candidates.</li>
+  <li>Tap a phrase to hear it spoken.</li>
+</ol>
+
+<h3>5.4 Teach ClefTalk (confirm or correct)</h3>
+<ol>
+  <li>After processing, pick the right phrase from the list.</li>
+  <li>Tap <b>✓ Yes, that's what I said</b>. The green LED flashes: the recording is learned.</li>
+  <li>Not in the list? Tap <b>None of these</b>, type the phrase, tap <b>Save</b>. The phrase is added to the vocabulary and learned.</li>
+</ol>
+<p>Tip: confirm 3–8 recordings per phrase. Accuracy rises fast with each one.</p>
+
+<h3>5.5 Change volume</h3>
+<p>Press <b>VOLUME UP</b> / <b>VOLUME DOWN</b> (10 % steps). ClefTalk says the new level. The level is saved.</p>
+
+<h3>5.6 Stop</h3>
+<p>Press <b>STOP</b> to cancel a recording, discard the draft, or stop speech at any time.</p>
+
+<h3>5.7 History</h3>
+<ul>
+  <li>The right panel lists recent recordings with their result.</li>
+  <li>Each row shows the result and a tag: <i>✓ confirmed</i>, <i>not confirmed</i> or <i>not sure</i>.</li>
+  <li><b>Confirm</b> / <b>Choose</b>: confirm or correct it later. <b>Speak</b>: say the phrase. <b>▷ Play</b>: replay the recording. <b>Delete</b>: remove it.</li>
+  <li>Deleting a history row does not remove what was already learned from it.</li>
+</ul>
+
+<h3>5.8 Vocabulary</h3>
+<ol>
+  <li>Tap <b>Vocabulary</b>.</li>
+  <li><b>Add</b>: type a new word or phrase (spell numbers as words, e.g. "two"). It is usable right away.</li>
+  <li>Tap a phrase to see its <b>Recordings</b>: play, relabel or <b>Forget</b> a learned recording.</li>
+  <li>Base phrases can be hidden and <b>Restore</b>d. Added phrases can be deleted.</li>
+  <li>The screen shows accuracy: correct first guesses, first 20 vs. latest 20.</li>
+</ol>
+
+<h2 class="page">6. Settings</h2>
+<p>Open <b>Vocabulary → ⚙ Settings</b>. Saved in <code>data/settings.json</code>.</p>
+<table>
+  <tr><th>Option</th><th>What it does</th></tr>
+  <tr><td>Practice variants while idle</td><td>Makes extra copies of learned recordings to improve recognition. Off = saves power.</td></tr>
+  <tr><td>Keep unconfirmed recordings</td><td>Auto-delete unconfirmed history after 1 / 7 / 30 / 90 days, or keep forever.</td></tr>
+  <tr><td>Status LEDs</td><td>All LEDs on/off. Per-state colours and patterns (section 3).</td></tr>
+  <tr><td>Reset all settings</td><td>Settings back to defaults. Recordings and learning untouched.</td></tr>
+</table>
+<h3>Learning &amp; data resets</h3>
+<table>
+  <tr><th>Button</th><th>Deletes</th><th>Keeps</th></tr>
+  <tr><td>Reset learning</td><td>Learned recordings, variants, accuracy</td><td>History, vocabulary</td></tr>
+  <tr><td>Clear history</td><td>All history recordings</td><td>Learning</td></tr>
+  <tr><td>Delete unconfirmed</td><td>Unconfirmed history</td><td>Confirmed recordings</td></tr>
+  <tr><td>Rebuild practice variants</td><td>Variants (remade when idle)</td><td>Everything else</td></tr>
+  <tr><td>Reset accuracy statistics</td><td>Accuracy counter</td><td>Everything else</td></tr>
+  <tr><td>Restore default vocabulary</td><td>Added words; unhides base words</td><td>Base vocabulary</td></tr>
+  <tr><td>Clear everything</td><td>History, learning, added words</td><td>Settings, volume</td></tr>
+</table>
+
+<h2>7. Installation (fresh Pi)</h2>
+<h3>7.1 Code and model</h3>
+<pre>sudo apt install -y git git-lfs ffmpeg alsa-utils chromium
+git lfs install
+git clone https://github.com/TronCM143/clefTalk.git ~/proj/clefTalk
+cd ~/proj/clefTalk
+python3 -m venv ~/.venv &amp;&amp; . ~/.venv/bin/activate
+pip install -r requirements.txt</pre>
+<p>Check <code>output/ctc_cleftalk_augmented/model.safetensors</code> is ~361 MB. If not: <code>git lfs pull</code>.</p>
+
+<h3>7.2 Audio (mic + speaker)</h3>
+<p>In <code>/boot/firmware/config.txt</code>:</p>
+<pre>dtparam=i2s=on
+dtoverlay=googlevoicehat-soundcard</pre>
+<pre>cp deploy/asoundrc ~/.asoundrc
+sudo cp deploy/asoundrc /etc/asound.conf          # backup copy, survives a lost ~/.asoundrc
+mkdir -p ~/.config/wireplumber/wireplumber.conf.d
+cp deploy/wireplumber-cleftalk-voicehat.conf ~/.config/wireplumber/wireplumber.conf.d/51-cleftalk-voicehat.conf
+sudo reboot</pre>
+<p>Test: <code>arecord -D plug:voicehat_mic -f S16_LE -r 16000 -d 3 t.wav &amp;&amp; aplay -D plug:voicehat_speaker t.wav</code></p>
+
+<h3>7.3 Services</h3>
+<pre># main server (cleftalk.service runs: uvicorn main:app --port 8000) + Pi drop-in
+sudo install -D -m644 deploy/cleftalk-pi.conf /etc/systemd/system/cleftalk.service.d/audio.conf
+# power switch
+sudo cp deploy/switch_controller.py /opt/
+sudo cp deploy/switch-controller.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now switch-controller.service</pre>
+<p>Keep <code>cleftalk.service</code> <b>disabled</b>: the switch starts and stops it.</p>
+
+<h3>7.4 Kiosk screen</h3>
+<pre>install -m755 deploy/cleftalk-kiosk.sh ~/.local/bin/
+cp deploy/cleftalk-kiosk.desktop ~/.config/autostart/</pre>
+
+<h3>7.5 Test the buttons</h3>
+<pre>/usr/bin/python3 test_buttons.py</pre>
+<p>Press each button when asked. Stop cleftalk.service first (switch OFF) so the pins are free.</p>
+
+<h2 class="page">8. Troubleshooting</h2>
+<table>
+  <tr><th>Problem</th><th>Fix</th></tr>
+  <tr><td>"Unknown PCM voicehat_mic" / no sound</td><td><code>~/.asoundrc</code> missing. Re-run step 7.2, then <code>sync</code>. Install <code>/etc/asound.conf</code> as backup.</td></tr>
+  <tr><td>Silent recordings</td><td>Check mic L/R → GND, SD → GPIO 20. Service must use <code>plug:voicehat_mic</code>, not <code>default</code>.</td></tr>
+  <tr><td>"Device or resource busy"</td><td>Do not use <code>plughw:2,0</code>. Use the shared devices from <code>deploy/asoundrc</code>.</td></tr>
+  <tr><td>App does not open after switch ON</td><td><code>systemctl status cleftalk switch-controller</code>; kiosk log: <code>~/.cache/cleftalk-kiosk.log</code>.</td></tr>
+  <tr><td>Buttons/LEDs do nothing</td><td><code>journalctl -u cleftalk -b | grep -i -E "button|led"</code>. Check wiring to GND and pin numbers.</td></tr>
+  <tr><td>LED stays off</td><td>LED reversed (long leg to resistor/GPIO) or LEDs disabled in Settings.</td></tr>
+  <tr><td>Files lost after power cut</td><td>Always shut down before unplugging. Replace a failing SD card.</td></tr>
+  <tr><td>Model error at start</td><td><code>model.safetensors</code> is an LFS pointer: <code>git lfs pull</code>.</td></tr>
+</table>
+
+<h2>9. Files</h2>
+<table>
+  <tr><th>File</th><th>Purpose</th></tr>
+  <tr><td><code>main.py</code></td><td>Web server and API (FastAPI)</td></tr>
+  <tr><td><code>static/index.html</code></td><td>Screen app</td></tr>
+  <tr><td><code>gpio_buttons.py</code></td><td>Physical buttons</td></tr>
+  <tr><td><code>status_leds.py</code></td><td>LED signals</td></tr>
+  <tr><td><code>device_settings.py</code></td><td>Settings storage</td></tr>
+  <tr><td><code>speech_output.py</code></td><td>Piper voice, volume, playback</td></tr>
+  <tr><td><code>speech_recognizer.py</code></td><td>Wav2Vec2 model scoring</td></tr>
+  <tr><td><code>adaptive_learning.py</code></td><td>Score fusion, learning, CLI (stats/export)</td></tr>
+  <tr><td><code>speech_memory.py</code></td><td>Personal memory (SQLite)</td></tr>
+  <tr><td><code>vocabulary_matcher.py</code></td><td>Cleft-aware text similarity</td></tr>
+  <tr><td><code>audio_augmentation.py</code></td><td>Practice variants</td></tr>
+  <tr><td><code>test_buttons.py</code></td><td>Button wiring test</td></tr>
+  <tr><td><code>deploy/</code></td><td>Audio config, services, kiosk, switch controller</td></tr>
+  <tr><td><code>overlay/</code></td><td>Device-tree overlay sources for the I2S card</td></tr>
+  <tr><td><code>data/</code></td><td>Recordings, memory, settings (private, never committed)</td></tr>
+</table>
+<p>Useful commands: <code>python adaptive_learning.py stats</code> (accuracy), <code>python adaptive_learning.py export --out exports/&lt;date&gt;</code> (for retraining on a laptop).</p>
+
+</body>
+</html>

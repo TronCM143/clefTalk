@@ -32,6 +32,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from adaptive_learning import AdaptiveEngine
+import device_settings
 import speech_output
 import status_leds
 
@@ -103,11 +104,24 @@ def _device_busy() -> bool:
 
 
 engine = AdaptiveEngine(MODEL_DIR, DATA_DIR, busy=_device_busy)
+settings = device_settings.Settings(DATA_DIR / "settings.json")
+
+
+def apply_settings(values: dict) -> None:
+    status_leds.configure(values["led_signals"], values["leds_enabled"])
+    engine.augment_enabled = values["background_learning"]
+
+
+apply_settings(settings.get())
 
 
 @asynccontextmanager
 async def lifespan(_app):
     engine.start()      # background augmentation / re-embedding, only while the device is idle
+    try:
+        prune_history()
+    except Exception:
+        log.exception("History clean-up failed")
     _start_hardware()
     try:
         yield
@@ -183,6 +197,10 @@ def save_prediction(audio_path: Path, duration: float, prediction: dict) -> dict
         connection.commit()
     if embedding is not None:
         engine.remember(recording_id, embedding)
+    try:
+        prune_history()
+    except Exception:
+        log.exception("History clean-up failed")
     return {
         "id": recording_id,
         "created_at": timestamp,
@@ -227,7 +245,9 @@ async def restrict_cross_origin_writes(request: Request, call_next):
 
 @app.get("/", include_in_schema=False)
 def home():
-    return FileResponse(BASE_DIR / "static" / "index.html", media_type="text/html")
+    # no-store: the kiosk browser must always load the current page, never a cached old version.
+    return FileResponse(BASE_DIR / "static" / "index.html", media_type="text/html",
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/status")
@@ -347,6 +367,8 @@ def begin_recording(source: str = "web") -> dict:
             finally:
                 stale.path.unlink(missing_ok=True)
         purge_pending()
+        if not WINDOWS:
+            speech_output.stop_speaking()   # don't record the speaker
         path = RECORDINGS_DIR / f"{secrets.token_hex(16)}.wav"
         try:
             get_model()
@@ -402,13 +424,35 @@ def finish_recording():
             _processing = False
 
 
-@app.get("/api/record/draft/{key}/audio")
-def draft_audio(key: str):
+def _draft_path(key: str) -> Path:
     with _recording_lock:
         item = _pending.get(key)
     if not item or not item[0].is_file():
         raise HTTPException(404, "Recording expired")
-    return FileResponse(item[0], media_type="audio/wav")
+    return item[0]
+
+
+@app.get("/api/record/draft/{key}/audio")
+def draft_audio(key: str):
+    return FileResponse(_draft_path(key), media_type="audio/wav")
+
+
+def play_on_device(path: Path) -> dict:
+    """Play a recording through the device speaker (voiceHAT amp), at the device volume.
+    Any speech/replay already playing is stopped first; STOP interrupts this one."""
+    if WINDOWS:
+        raise HTTPException(501, "Speaker playback is only available on the Raspberry Pi")
+    speech_output.stop_speaking()
+    try:
+        return {"played": speech_output.play_file(path)}
+    except speech_output.SpeechError as exc:
+        log.warning("Replay failed: %s", exc)
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.post("/api/record/draft/{key}/play")
+def draft_play(key: str):
+    return play_on_device(_draft_path(key))
 
 
 @app.post("/api/record/process")
@@ -535,8 +579,7 @@ def history(limit: int = Query(default=300, ge=1, le=1000)):
             "groups": list(by_text.values()), "recent": recent[:5]}
 
 
-@app.get("/api/history/{recording_id}/audio")
-def history_audio(recording_id: int):
+def _history_path(recording_id: int) -> Path:
     with sqlite3.connect(DB_FILE, timeout=10) as connection:
         row = connection.execute("SELECT filename FROM recordings WHERE id = ?", (recording_id,)).fetchone()
     if row is None:
@@ -548,8 +591,35 @@ def history_audio(recording_id: int):
     file_path = RECORDINGS_DIR / filename
     if not file_path.is_file():
         raise HTTPException(404, "Recorded audio file is missing")
-    return FileResponse(file_path, media_type="audio/wav", filename=filename,
+    return file_path
+
+
+@app.get("/api/history/{recording_id}/audio")
+def history_audio(recording_id: int):
+    file_path = _history_path(recording_id)
+    return FileResponse(file_path, media_type="audio/wav", filename=file_path.name,
                         content_disposition_type="inline")
+
+
+@app.post("/api/history/{recording_id}/play")
+def history_play(recording_id: int):
+    return play_on_device(_history_path(recording_id))
+
+
+@app.delete("/api/history/{recording_id}")
+def delete_recording(recording_id: int):
+    """Delete a recording from the history, with its audio file. Anything already learned
+    from it stays in the personal memory (it has its own copy; Vocabulary > Forget removes it)."""
+    with sqlite3.connect(DB_FILE, timeout=10) as connection:
+        row = connection.execute("SELECT filename FROM recordings WHERE id = ?", (recording_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Recording not found")
+        connection.execute("DELETE FROM recordings WHERE id = ?", (recording_id,))
+        connection.commit()
+    filename = row[0]
+    if Path(filename).name == filename and filename.endswith(".wav"):
+        (RECORDINGS_DIR / filename).unlink(missing_ok=True)
+    return {"deleted": recording_id}
 
 
 # --------------------------------------------------------------------------- V3 adaptive learning
@@ -597,6 +667,7 @@ def confirm_recording(recording_id: int, body: ConfirmRequest):
         connection.execute("UPDATE recordings SET confirmed_text = ?, confirmed_at = ? WHERE id = ?",
                            (result["text"], datetime.now(timezone.utc).isoformat(), recording_id))
         connection.commit()
+    status_leds.learned()
     return result
 
 
@@ -654,13 +725,21 @@ def expression_recordings(expression_id: int):
     return {"recordings": rows}
 
 
-@app.get("/api/learned/{example_id}/audio")
-def learned_audio(example_id: int):
+def _learned_path(example_id: int) -> Path:
     try:
-        path = engine.memory.example_audio(example_id)
+        return Path(engine.memory.example_audio(example_id))
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
-    return FileResponse(path, media_type="audio/wav", content_disposition_type="inline")
+
+
+@app.get("/api/learned/{example_id}/audio")
+def learned_audio(example_id: int):
+    return FileResponse(_learned_path(example_id), media_type="audio/wav", content_disposition_type="inline")
+
+
+@app.post("/api/learned/{example_id}/play")
+def learned_play(example_id: int):
+    return play_on_device(_learned_path(example_id))
 
 
 def sync_history_confirmation(history_id, text):
@@ -703,3 +782,159 @@ def learning_stats():
         return engine.stats()
     except Exception as exc:
         raise HTTPException(503, str(exc)) from exc
+
+
+
+# --------------------------------------------------------------------------- settings & data resets
+RESET_ACTIONS = ("learning", "history", "unconfirmed", "variants", "stats", "vocabulary", "all")
+
+
+class SettingsRequest(BaseModel):
+    leds_enabled: bool | None = None
+    led_signals: dict | None = None
+    background_learning: bool | None = None
+    history_keep_days: int | None = None
+
+
+class LedTestRequest(BaseModel):
+    trigger: str
+    signal: dict | None = None
+
+
+class ResetRequest(BaseModel):
+    action: Literal[RESET_ACTIONS]
+
+
+def _delete_history(where: str = "1=1", args: tuple = ()) -> list[int]:
+    """Delete history rows (and their audio) matching `where`. Returns the deleted ids.
+    Learned recordings are unaffected: the personal memory keeps its own copy of the audio."""
+    with sqlite3.connect(DB_FILE, timeout=10) as connection:
+        rows = connection.execute(f"SELECT id, filename FROM recordings WHERE {where}", args).fetchall()
+        connection.executemany("DELETE FROM recordings WHERE id = ?", [(r[0],) for r in rows])
+        connection.commit()
+    for _, filename in rows:
+        if Path(filename).name == filename and filename.endswith(".wav"):
+            try:
+                (RECORDINGS_DIR / filename).unlink(missing_ok=True)
+            except OSError:
+                pass
+    return [r[0] for r in rows]
+
+
+def prune_history() -> int:
+    """Auto-delete unconfirmed history older than the "keep history" setting."""
+    days = settings.get()["history_keep_days"]
+    if not days:
+        return 0
+    cutoff = datetime.fromtimestamp(time.time() - days * 86400, timezone.utc).isoformat()
+    deleted = _delete_history("confirmed_text IS NULL AND created_at < ?", (cutoff,))
+    if deleted:
+        log.info("Deleted %d unconfirmed history recording(s) older than %d days", len(deleted), days)
+    return len(deleted)
+
+
+def _clear_confirmations(history_ids) -> None:
+    with sqlite3.connect(DB_FILE, timeout=10) as connection:
+        if history_ids is None:
+            connection.execute("UPDATE recordings SET confirmed_text = NULL, confirmed_at = NULL")
+        else:
+            connection.executemany("UPDATE recordings SET confirmed_text = NULL, confirmed_at = NULL WHERE id = ?",
+                                   [(h,) for h in history_ids])
+        connection.commit()
+
+
+def _dir_bytes(folder: Path) -> int:
+    return sum(f.stat().st_size for f in folder.glob("*.wav") if f.is_file())
+
+
+def storage_info() -> dict:
+    with sqlite3.connect(DB_FILE, timeout=10) as connection:
+        total, confirmed = connection.execute(
+            "SELECT COUNT(*), COUNT(confirmed_text) FROM recordings").fetchone()
+    return {"history_recordings": total, "history_confirmed": confirmed,
+            "history_bytes": _dir_bytes(RECORDINGS_DIR), **engine.memory.storage()}
+
+
+@app.get("/api/settings")
+def get_settings():
+    return {
+        "settings": settings.get(),
+        "leds": {
+            "available": status_leds.available(),
+            "pins": status_leds.PINS,
+            "triggers": [{"id": k, "label": v[0], "description": v[1], "flash": v[2]}
+                         for k, v in status_leds.TRIGGERS.items()],
+            "patterns": [{"id": k, "label": v} for k, v in status_leds.PATTERN_LABELS.items()],
+            "defaults": status_leds.DEFAULT_SIGNALS,
+        },
+        "keep_days_choices": device_settings.KEEP_DAYS_CHOICES,
+        "storage": storage_info(),
+    }
+
+
+@app.put("/api/settings")
+def put_settings(body: SettingsRequest):
+    changes = body.model_dump(exclude_none=True)
+    try:
+        values = settings.update(changes)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    apply_settings(values)
+    pruned = prune_history() if "history_keep_days" in changes else 0
+    return {"settings": values, "pruned": pruned}
+
+
+@app.post("/api/settings/defaults")
+def default_settings():
+    values = settings.reset()
+    apply_settings(values)
+    return {"settings": values}
+
+
+@app.post("/api/settings/leds/test")
+def test_led(body: LedTestRequest):
+    try:
+        status_leds.preview(body.trigger, body.signal)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"available": status_leds.available()}
+
+
+@app.post("/api/settings/reset")
+def reset_data(body: ResetRequest):
+    """Data resets. Each keeps everything it does not name (see the Settings screen)."""
+    global _last_result
+    with _recording_lock:
+        if _processing or _active is not None:
+            raise HTTPException(409, "Wait until the current recording has finished")
+    action, done = body.action, {}
+    if action in ("learning", "all"):
+        n, history_ids = engine.reset_learning()
+        _clear_confirmations(None)
+        done["forgotten_recordings"] = n
+    if action == "variants":
+        done["deleted_variants"] = engine.rebuild_variants()
+    if action == "stats":
+        done["deleted_outcomes"] = engine.memory.clear_outcomes()
+    if action in ("vocabulary", "all"):
+        deleted, restored, history_ids = engine.reset_vocabulary()
+        _clear_confirmations(history_ids)
+        done.update(deleted_expressions=deleted, restored_expressions=restored)
+    if action == "unconfirmed":
+        done["deleted_history"] = len(_delete_history("confirmed_text IS NULL"))
+    if action in ("history", "all"):
+        ids = _delete_history()
+        engine.memory.detach_history(None)
+        done["deleted_history"] = len(ids)
+        with _recording_lock:
+            _last_result = None
+    if action == "all":
+        cancel_all()      # waiting drafts too
+        engine.memory.sweep_orphans()
+        with _recording_lock:      # stray audio not referenced by any history row
+            keep = {p[0].name for p in _pending.values()} | ({_active.path.name} if _active else set())
+        for f in RECORDINGS_DIR.glob("*.wav"):
+            if f.name not in keep:
+                f.unlink(missing_ok=True)
+    log.info("Data reset %s: %s", action, done)
+    return {"action": action, **done, "storage": storage_info()}

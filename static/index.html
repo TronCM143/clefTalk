@@ -45,6 +45,42 @@
             display: none
         }
 
+        /* ...except the long lists: a wide scrollbar that can be dragged with a finger or the
+           mouse (a kiosk touchscreen may reach the browser as a mouse, with the cursor hidden) */
+        #entries,
+        #vocabList,
+        #matches,
+        #setBody {
+            scrollbar-width: auto;
+            scrollbar-color: auto
+        }
+
+        #entries::-webkit-scrollbar,
+        #vocabList::-webkit-scrollbar,
+        #matches::-webkit-scrollbar,
+        #setBody::-webkit-scrollbar {
+            display: block;
+            width: 16px
+        }
+
+        #entries::-webkit-scrollbar-track,
+        #vocabList::-webkit-scrollbar-track,
+        #matches::-webkit-scrollbar-track,
+        #setBody::-webkit-scrollbar-track {
+            background: transparent
+        }
+
+        #entries::-webkit-scrollbar-thumb,
+        #vocabList::-webkit-scrollbar-thumb,
+        #matches::-webkit-scrollbar-thumb,
+        #setBody::-webkit-scrollbar-thumb {
+            background: #5a5a5a;
+            background-clip: padding-box;
+            border: 4px solid transparent;
+            border-radius: 8px;
+            min-height: 48px
+        }
+
         h1,
         h2,
         p {
@@ -161,8 +197,8 @@
 
         .stage {
             position: relative;
-            width: 150px;
-            height: 150px;
+            width: 225px;
+            height: 225px;
             flex: none;
             display: grid;
             place-items: center
@@ -188,8 +224,8 @@
         }
 
         #record {
-            width: 112px;
-            height: 112px;
+            width: 168px;
+            height: 168px;
             min-height: 0;
             padding: 0;
             border-radius: 50%;
@@ -209,8 +245,8 @@
         }
 
         #record svg {
-            width: 36px;
-            height: 36px;
+            width: 54px;
+            height: 54px;
             fill: none;
             stroke: currentColor;
             stroke-width: 1.7;
@@ -218,7 +254,7 @@
         }
 
         #recordLabel {
-            font-size: 11px;
+            font-size: 15px;
             color: var(--muted);
             transition: color .2s
         }
@@ -376,11 +412,10 @@
             font-size: 14px
         }
 
-        .entry audio {
-            width: 100%;
-            margin-top: 10px;
-            height: 36px;
-            filter: grayscale(1) invert(.92) contrast(.9)
+        .entry .tools {
+            display: flex;
+            gap: 6px;
+            margin-top: 8px
         }
 
         .fb {
@@ -695,6 +730,143 @@
             }
         }
 
+        /* ---------- settings ---------- */
+        select {
+            font: inherit;
+            color: inherit;
+            background: var(--raise);
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            min-height: 44px;
+            padding: 6px 10px
+        }
+
+        .heads {
+            display: flex;
+            gap: 8px;
+            align-items: center
+        }
+
+        #setBody {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            touch-action: pan-y;
+            overscroll-behavior: contain;
+            margin-top: 6px;
+            padding-right: 4px
+        }
+
+        .setSec {
+            margin-top: 14px
+        }
+
+        .setSec h3 {
+            font-size: 15px;
+            margin: 0 0 2px
+        }
+
+        .opt {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 10px 0;
+            border-bottom: 1px solid var(--line)
+        }
+
+        .opt>div:first-child {
+            min-width: 0
+        }
+
+        .opt p {
+            margin: 2px 0 0
+        }
+
+        .opt button {
+            flex: none;
+            min-height: 42px;
+            padding: 6px 12px;
+            font-size: 14px
+        }
+
+        .opt.danger strong {
+            color: #ff8f8f
+        }
+
+        button.danger {
+            border-color: #7a3030;
+            color: #ffb3b3
+        }
+
+        button.switch {
+            min-width: 72px
+        }
+
+        button.switch[aria-pressed=true] {
+            background: var(--white);
+            color: #000;
+            border-color: var(--white);
+            font-weight: 600
+        }
+
+        .ledCtl {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            flex-wrap: wrap;
+            justify-content: flex-end
+        }
+
+        button.chip {
+            min-width: 44px;
+            min-height: 42px;
+            padding: 4px 8px;
+            font-size: 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px
+        }
+
+        button.chip::before {
+            content: "";
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            border: 1px solid var(--muted);
+            background: transparent
+        }
+
+        button.chip[aria-pressed=true] {
+            border-color: var(--white)
+        }
+
+        button.chip.red[aria-pressed=true]::before {
+            background: #ff4d4d;
+            border-color: #ff4d4d;
+            box-shadow: 0 0 8px #ff4d4d
+        }
+
+        button.chip.green[aria-pressed=true]::before {
+            background: #3ddc6b;
+            border-color: #3ddc6b;
+            box-shadow: 0 0 8px #3ddc6b
+        }
+
+        button.chip.blue[aria-pressed=true]::before {
+            background: #4d8dff;
+            border-color: #4d8dff;
+            box-shadow: 0 0 8px #4d8dff
+        }
+
+        #setNote {
+            margin-top: 6px
+        }
+
+        #storage {
+            margin: 2px 0 4px
+        }
+
         /* ---------- motion ---------- */
         @keyframes spin {
             to {
@@ -814,13 +986,13 @@
             }
 
             .stage {
-                width: 130px;
-                height: 130px
+                width: 195px;
+                height: 195px
             }
 
             #record {
-                width: 98px;
-                height: 98px
+                width: 147px;
+                height: 147px
             }
 
             #timer {
@@ -911,7 +1083,6 @@
                 <div id="matches"></div>
             </div>
             <div class="act">
-                <button id="speak" class="primary wide">Speak selected phrase</button>
                 <div class="pair">
                     <button id="confirm">✓ Yes, that's what I said</button>
                     <button id="none">None of these</button>
@@ -923,15 +1094,16 @@
                 </form>
                 <p id="learnStatus" class="ok-note" role="status" hidden></p>
                 <p id="voiceStatus" class="muted" role="status" style="margin-top:8px"></p>
-                <p class="muted foot">Scores rank the suggestions; they are not measured accuracy.
-                    ClefTalk only learns from recordings you confirm.</p>
+                <p class="muted foot">ClefTalk only learns from recordings you confirm.</p>
             </div>
         </div>
     </dialog>
 
     <dialog id="vocab" class="wideDialog" aria-label="Vocabulary">
         <div class="row">
-            <h2>Vocabulary</h2><button id="vocabClose" class="x" aria-label="Close vocabulary">×</button>
+            <h2>Vocabulary</h2>
+            <div class="heads"><button id="openSettings">⚙ Settings</button><button id="vocabClose" class="x"
+                    aria-label="Close vocabulary">×</button></div>
         </div>
         <div class="split">
             <div class="act vside">
@@ -949,7 +1121,52 @@
             </div>
         </div>
     </dialog>
-    <audio id="preview" hidden></audio>
+
+    <dialog id="settings" class="wideDialog" aria-label="Settings">
+        <div class="row">
+            <h2>Settings</h2><button id="settingsClose" class="x" aria-label="Close settings">×</button>
+        </div>
+        <p id="setNote" class="ok-note" role="status" hidden></p>
+        <div id="setBody">
+            <section class="setSec">
+                <h3>Learning &amp; data</h3>
+                <p class="muted" id="storage">Loading…</p>
+                <div id="resets"></div>
+            </section>
+            <section class="setSec">
+                <h3>Options</h3>
+                <div class="opt">
+                    <div><strong>Practice variants while idle</strong>
+                        <p class="muted">Makes extra copies of learned recordings (speed, pitch, noise) to
+                            improve recognition. Turn off to save power.</p>
+                    </div>
+                    <button id="bgLearn" class="switch" aria-pressed="false">Off</button>
+                </div>
+                <div class="opt">
+                    <div><strong>Keep unconfirmed recordings</strong>
+                        <p class="muted">Older History recordings you never confirmed are deleted
+                            automatically. Confirmed ones are always kept.</p>
+                    </div>
+                    <select id="keepDays" aria-label="Keep unconfirmed recordings"></select>
+                </div>
+            </section>
+            <section class="setSec">
+                <h3>Signal LEDs</h3>
+                <p class="muted" id="ledNote"></p>
+                <div class="opt">
+                    <div><strong>Status LEDs</strong>
+                        <p class="muted">Light the LEDs to show what ClefTalk is doing.</p>
+                    </div>
+                    <button id="ledsOn" class="switch" aria-pressed="false">Off</button>
+                </div>
+                <div id="ledRows"></div>
+                <div class="pair">
+                    <button id="ledDefaults">Restore default signals</button>
+                    <button id="allDefaults">Reset all settings</button>
+                </div>
+            </section>
+        </div>
+    </dialog>
 
     <script>
         'use strict';
@@ -971,6 +1188,57 @@
             return d
         }
 
+        // Recordings play on the device speaker (voiceHAT amp), not in the browser:
+        // POST .../play next to each .../audio URL. STOP (button or here) interrupts.
+        let replaying = false;
+        const playUrl = url => url.replace(/\/audio$/, '/play');
+        function stopReplay() { if (replaying) api('/api/speak/stop', {}).catch(() => { }) }
+        function speakerButton(url) {
+            const b = document.createElement('button'); b.textContent = '▷ Play';
+            b.setAttribute('aria-label', 'Play this recording on the speaker');
+            b.onclick = async () => {
+                if (b.dataset.on) { api('/api/speak/stop', {}).catch(() => { }); return }
+                b.dataset.on = '1'; b.textContent = '■ Stop'; b.title = '';
+                try { await api(playUrl(url), {}) } catch (e) { b.title = e.message; alert('Cannot play: ' + e.message) }
+                finally { delete b.dataset.on; b.textContent = '▷ Play' }
+            };
+            return b
+        }
+
+        function deleteButton(item) {
+            const b = document.createElement('button'); b.textContent = 'Delete';
+            b.setAttribute('aria-label', 'Delete this recording');
+            b.onclick = async () => {
+                if (!confirm('Delete this recording from the history?\n\nAnything ClefTalk already learned from it stays (Vocabulary › Forget removes that).')) return;
+                b.disabled = true;
+                try { await api('/api/history/' + item.id, undefined, 'DELETE'); history() }
+                catch (e) { b.disabled = false; alert('Cannot delete: ' + e.message) }
+            };
+            return b
+        }
+
+        // Drag to scroll: for a mouse, or a touchscreen that reaches the browser as a mouse.
+        // A real touch scrolls natively (the browser cancels the pointer when it starts panning).
+        function dragScroll(el) {
+            let start = null, dragged = false;
+            el.addEventListener('pointerdown', e => {
+                dragged = false;
+                if (e.button !== 0 || e.clientX - el.getBoundingClientRect().left >= el.clientWidth) return; // not on the scrollbar
+                start = { y: e.clientY, top: el.scrollTop, id: e.pointerId }
+            });
+            el.addEventListener('pointermove', e => {
+                if (!start || e.pointerId !== start.id) return;
+                const dy = e.clientY - start.y;
+                if (!dragged && Math.abs(dy) < 8) return;
+                if (!dragged) { dragged = true; try { el.setPointerCapture(e.pointerId) } catch { } }
+                el.scrollTop = start.top - dy
+            });
+            const end = () => { start = null };
+            el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+            // the click that ends a drag is not a tap on a button
+            el.addEventListener('click', e => { if (dragged) { e.stopPropagation(); e.preventDefault(); dragged = false } }, true)
+        }
+
         function live(on) { $('record').classList.toggle('live', on); $('stage').classList.toggle('live', on); $('wave').classList.toggle('live', on); sync() }
 
         function sync() {
@@ -987,7 +1255,7 @@
             if (!ready || busy || press || speaking || (e.type === 'pointerdown' && e.button !== 0)) return;
             e.preventDefault();
             if (e.type === 'pointerdown') try { $('record').setPointerCapture(e.pointerId) } catch { }
-            error(); $('preview').pause(); draft = null;
+            error(); stopReplay(); draft = null;
             const p = { ending: false }; press = p;
             $('actions').hidden = true; $('timer').textContent = '00:00'; status('Starting microphone…');
             p.start = api('/api/record/start', {}).then(() => {
@@ -1009,7 +1277,7 @@
                 await p.start;
                 const d = await api('/api/record/finish', {});
                 if (!d.recording_id || !d.audio_url) throw Error('Server did not return a recording ID and audio URL.');
-                draft = d; $('preview').src = d.audio_url; status('Recording ready')
+                draft = d; status('Recording ready')
             } catch (err) { error(err.message); status('Try again') }
             finally { press = null; busy = false; sync() }
         }
@@ -1024,15 +1292,16 @@
         rec.addEventListener('contextmenu', e => e.preventDefault());
 
         $('replay').onclick = async () => {
-            try { if (!$('preview').paused) { $('preview').pause(); return } $('preview').currentTime = 0; await $('preview').play() }
-            catch (e) { error(e.message) }
+            if (replaying) { stopReplay(); return }
+            if (!draft) return;
+            replaying = true; $('replay').textContent = '■ Stop';
+            try { await api(playUrl(draft.audio_url), {}) } catch (e) { error(e.message) }
+            finally { replaying = false; $('replay').textContent = '▷ Replay' }
         };
-        $('preview').onplay = () => { $('replay').textContent = 'Ⅱ Pause' };
-        $('preview').onpause = $('preview').onended = () => { $('replay').textContent = '▷ Replay' };
 
         $('process').onclick = async () => {
             if (!draft || busy || press || speaking) return;
-            busy = true; error(); $('preview').pause(); sync(); $('loading').showModal();
+            busy = true; error(); stopReplay(); sync(); $('loading').showModal();
             try {
                 const result = await api('/api/record/process', { recording_id: draft.recording_id });
                 draft = null; status('Ready to record'); $('timer').textContent = '00:00';
@@ -1054,8 +1323,8 @@
         // "unknown" = top suggestions nearly tied (top one right only ~16% of the time): make the user choose.
         const isUnsure = item => !item.confirmed_text && (item.status === 'unknown' || item.category === 'unknown');
         const PROMPTS = {
-            match: 'Best match selected. Tap Speak, or choose another phrase.',
-            ambiguous: 'Is it one of these? The closest one is selected.',
+            match: 'Best match selected. Tap a phrase to speak it.',
+            ambiguous: 'Is it one of these? Tap a phrase to hear it.',
             unknown: 'Not sure. Choose what you said, or record again.',
         };
 
@@ -1066,7 +1335,7 @@
             learnNote(item.confirmed_text ? 'Confirmed as “' + item.confirmed_text + '”. Choose another phrase to correct it.' : '');
             $('heard').hidden = !item.transcription; $('heard').textContent = item.transcription ? 'Heard: “' + item.transcription + '”' : '';
             const unsure = isUnsure(item);
-            $('prompt').textContent = item.confirmed_text ? 'Select the phrase you want to speak.' : (PROMPTS[unsure ? 'unknown' : item.status] || 'Select the phrase you want to speak.');
+            $('prompt').textContent = item.confirmed_text ? 'Tap a phrase to speak it.' : (PROMPTS[unsure ? 'unknown' : item.status] || 'Tap a phrase to speak it.');
             $('prompt').classList.toggle('unsure', unsure);
             let candidates = (item.candidates || []).slice(0, 5);
             if (!candidates.length && item.text && !unsure) candidates = [{ text: item.text, score_percent: null }];
@@ -1093,10 +1362,9 @@
                     const w = Math.max(0, Math.min(100, n)) + '%';
                     requestAnimationFrame(() => requestAnimationFrame(() => { fill.style.width = w }))
                 }
-                b.onclick = () => { if (speaking) return; selected = c.text; selectedIndex = i; for (const child of list.children) child.setAttribute('aria-pressed', String(child === b)); $('speak').disabled = speaking; syncLearn() };
+                b.onclick = () => { selected = c.text; selectedIndex = i; for (const child of list.children) child.setAttribute('aria-pressed', String(child === b)); syncLearn(); speakPhrase(c.text) };
                 list.append(b); if (i === initial) { selected = c.text; selectedIndex = i }
             }
-            $('speak').disabled = !selected || speaking;
             syncLearn();
             if (!$('results').open) $('results').showModal()
         }
@@ -1109,7 +1377,7 @@
             try {
                 const r = await api('/api/history/' + current.id + '/confirm', { text, how });
                 current.confirmed_text = r.text;
-                $('prompt').textContent = 'Select the phrase you want to speak.'; $('prompt').classList.remove('unsure');
+                $('prompt').textContent = 'Tap a phrase to speak it.'; $('prompt').classList.remove('unsure');
                 learnNote(r.new_expression ? 'Added “' + r.text + '” to the vocabulary and saved this recording.'
                     : r.relabelled ? 'Corrected: this recording is now saved as “' + r.text + '”.'
                         : 'Learned. ' + r.learned_recordings + ' recording' + (r.learned_recordings === 1 ? '' : 's') + ' of “' + r.text + '” saved.');
@@ -1125,17 +1393,25 @@
             if (await teach(text, 'typed')) {
                 selected = current.confirmed_text; $('typeForm').hidden = true;
                 for (const child of $('matches').children) child.setAttribute('aria-pressed', 'false');
-                $('speak').disabled = speaking
             }
         };
 
-        $('speak').onclick = async () => {
-            if (!selected || speaking) return;
-            speaking = true; $('speak').disabled = true; sync(); syncLearn(); $('voiceStatus').textContent = 'Speaking…';
-            try { await api('/api/speak', { text: selected }); $('voiceStatus').textContent = 'Finished speaking.' }
-            catch (e) { $('voiceStatus').textContent = e.message }
-            finally { speaking = false; $('speak').disabled = !selected; sync(); syncLearn() }
-        };
+        // Tapping a suggestion speaks it at once. Tapping another one while speaking stops the
+        // current phrase first (the server plays one phrase at a time).
+        let speechToken = 0, speechRequest = null;
+        async function speakPhrase(text) {
+            const token = ++speechToken;
+            if (speechRequest) { api('/api/speak/stop', {}).catch(() => { }); await speechRequest.catch(() => { }) }
+            if (token !== speechToken) return;           // an even newer tap took over
+            speaking = true; sync(); syncLearn(); $('voiceStatus').textContent = 'Speaking “' + text + '”…';
+            const request = speechRequest = api('/api/speak', { text });
+            try { await request; if (token === speechToken) $('voiceStatus').textContent = 'Finished speaking.' }
+            catch (e) { if (token === speechToken) $('voiceStatus').textContent = e.message }
+            finally {
+                if (speechRequest === request) speechRequest = null;
+                if (token === speechToken) { speaking = false; sync(); syncLearn() }
+            }
+        }
 
         async function history() {
             try {
@@ -1171,7 +1447,9 @@
                     const ctl = document.createElement('div'); ctl.className = 'ctl';
                     if (unsure) ctl.append(view); else ctl.append(speak, view);
                     row.append(info, ctl); entry.append(row);
-                    if (item.audio_url) { const audio = document.createElement('audio'); audio.controls = true; audio.preload = 'none'; audio.src = item.audio_url; entry.append(audio) }
+                    const tools = document.createElement('div'); tools.className = 'tools';
+                    if (item.audio_url) tools.append(speakerButton(item.audio_url));
+                    tools.append(deleteButton(item)); entry.append(tools)
                     el.append(entry)
                 }
             } catch (e) { $('entries').textContent = 'History unavailable: ' + e.message }
@@ -1201,7 +1479,7 @@
                 if (!recordings.length) { const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'No learned recordings yet.'; holder.append(p); return }
                 for (const r of recordings) {
                     const line = document.createElement('div'); line.className = 'learned';
-                    const audio = document.createElement('audio'); audio.controls = true; audio.preload = 'none'; audio.src = r.audio_url;
+                    const audio = speakerButton(r.audio_url);
                     const del = document.createElement('button'); del.textContent = 'Forget'; del.setAttribute('aria-label', 'Forget this recording');
                     del.onclick = async () => {
                         if (!confirm('Remove this recording from ClefTalk\'s memory?')) return;
@@ -1262,6 +1540,113 @@
             } catch (e) { vocabError(e.message) }
         };
 
+        // ---------- settings ----------
+        let conf = null;
+        const RESETS = [
+            ['learning', 'Reset learning, keep recordings', 'Forgets what ClefTalk learned about your voice (learned recordings, practice variants, accuracy). History recordings and the vocabulary stay, so you can confirm them again.', 'Reset learning'],
+            ['history', 'Clear history, keep learning', 'Deletes every recording in the History list. What ClefTalk already learned is kept.', 'Clear history'],
+            ['unconfirmed', 'Delete unconfirmed recordings', 'Deletes History recordings that were never confirmed, to free space. Confirmed ones stay.', 'Delete'],
+            ['variants', 'Rebuild practice variants', 'Deletes the practice variants; they are made again while the device is idle.', 'Rebuild'],
+            ['stats', 'Reset accuracy statistics', 'Starts the “correct first guess” count from zero. Nothing else changes.', 'Reset'],
+            ['vocabulary', 'Restore default vocabulary', 'Deletes words you added (with their learned recordings) and shows hidden words again.', 'Restore'],
+            ['all', 'Clear everything', 'Deletes all History recordings, everything learned, and added words. Settings and volume are kept. This cannot be undone.', 'Clear all'],
+        ];
+        function setNote(t = '') { $('setNote').textContent = t; $('setNote').hidden = !t }
+        const mb = b => (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
+        function showStorage(st) {
+            $('storage').textContent = 'History: ' + st.history_recordings + ' recording' + (st.history_recordings === 1 ? '' : 's') +
+                ' (' + st.history_confirmed + ' confirmed, ' + mb(st.history_bytes) + ') · Learned: ' + st.learned_recordings +
+                ' recording' + (st.learned_recordings === 1 ? '' : 's') + ', ' + st.augmented + ' variants (' + mb(st.learned_bytes) + ')' +
+                (st.user_expressions ? ' · ' + st.user_expressions + ' added word' + (st.user_expressions === 1 ? '' : 's') : '');
+        }
+        function setSwitch(el, on) { el.setAttribute('aria-pressed', on); el.textContent = on ? 'On' : 'Off' }
+
+        function renderResets() {
+            $('resets').replaceChildren(...RESETS.map(([action, title, text, label]) => {
+                const row = document.createElement('div'); row.className = 'opt' + (action === 'all' ? ' danger' : '');
+                const d = document.createElement('div'); const t = document.createElement('strong'); t.textContent = title;
+                const p = document.createElement('p'); p.className = 'muted'; p.textContent = text; d.append(t, p);
+                const b = document.createElement('button'); b.textContent = label; if (action === 'all') b.className = 'danger';
+                b.onclick = async () => {
+                    if (!confirm(title + '?\n\n' + text)) return;
+                    if (action === 'all' && !confirm('Really clear everything? This cannot be undone.')) return;
+                    b.disabled = true; setNote('Working…');
+                    try {
+                        const r = await api('/api/settings/reset', { action });
+                        showStorage(r.storage); setNote(title + ': done.'); history()
+                    } catch (e) { setNote(e.message) }
+                    finally { b.disabled = false }
+                };
+                row.append(d, b); return row
+            }))
+        }
+
+        async function saveSettings(changes, note) {
+            try {
+                const r = await api('/api/settings', changes, 'PUT'); conf.settings = r.settings;
+                setNote(note || (r.pruned ? 'Saved. Deleted ' + r.pruned + ' old recording(s).' : 'Saved.'));
+                if (r.pruned) { history(); loadSettings(true) }
+                return true
+            } catch (e) { setNote(e.message); renderSettings(); return false }
+        }
+        function testLed(trigger, signal) { api('/api/settings/leds/test', { trigger, signal }).catch(e => setNote(e.message)) }
+
+        function renderSettings() {
+            const s = conf.settings, L = conf.leds;
+            setSwitch($('bgLearn'), s.background_learning); setSwitch($('ledsOn'), s.leds_enabled);
+            $('keepDays').replaceChildren(...conf.keep_days_choices.map(d => {
+                const o = document.createElement('option'); o.value = d; o.textContent = d ? 'For ' + d + ' day' + (d === 1 ? '' : 's') : 'Forever';
+                o.selected = d === s.history_keep_days; return o
+            }));
+            $('ledNote').textContent = (L.available ? '' : 'LEDs were not detected on this device; the settings are saved and used when they are. ') +
+                'Pins: red GPIO ' + L.pins.red + ', green GPIO ' + L.pins.green + ', blue GPIO ' + L.pins.blue + '. Changes are shown on the LEDs right away.';
+            $('ledRows').replaceChildren(...L.triggers.map(t => {
+                const sig = s.led_signals[t.id];
+                const row = document.createElement('div'); row.className = 'opt';
+                const d = document.createElement('div'); const n = document.createElement('strong'); n.textContent = t.label;
+                const p = document.createElement('p'); p.className = 'muted'; p.textContent = t.description; d.append(n, p);
+                const ctl = document.createElement('div'); ctl.className = 'ledCtl';
+                const change = async next => {
+                    if (await saveSettings({ led_signals: { [t.id]: next } }, t.label + ' signal saved.')) { renderSettings(); if (s.leds_enabled) testLed(t.id) }
+                };
+                for (const colour of Object.keys(L.pins)) {
+                    const c = document.createElement('button'); c.className = 'chip ' + colour; c.textContent = colour[0].toUpperCase();
+                    c.setAttribute('aria-label', colour + ' LED for ' + t.label); c.setAttribute('aria-pressed', sig.leds.includes(colour));
+                    c.onclick = () => change({ leds: sig.leds.includes(colour) ? sig.leds.filter(x => x !== colour) : [...sig.leds, colour], pattern: sig.pattern });
+                    ctl.append(c)
+                }
+                const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Pattern for ' + t.label);
+                for (const pt of L.patterns) { const o = document.createElement('option'); o.value = pt.id; o.textContent = pt.label; o.selected = pt.id === sig.pattern; sel.append(o) }
+                sel.onchange = () => change({ leds: sig.leds, pattern: sel.value });
+                const test = document.createElement('button'); test.textContent = 'Test'; test.disabled = !s.leds_enabled;
+                test.onclick = () => testLed(t.id);
+                ctl.append(sel, test); row.append(d, ctl); return row
+            }))
+        }
+
+        async function loadSettings(quiet) {
+            if (!quiet) setNote();
+            try { conf = await api('/api/settings'); showStorage(conf.storage); renderSettings() }
+            catch (e) { setNote(e.message) }
+        }
+
+        renderResets();
+        $('openSettings').onclick = () => { $('settings').showModal(); loadSettings() };
+        $('settingsClose').onclick = () => $('settings').close();
+        $('settings').addEventListener('close', () => { if ($('vocab').open) { loadStats(); loadVocab() } });
+        $('bgLearn').onclick = async () => { if (await saveSettings({ background_learning: !conf.settings.background_learning })) renderSettings() };
+        $('ledsOn').onclick = async () => { if (await saveSettings({ leds_enabled: !conf.settings.leds_enabled })) renderSettings() };
+        $('keepDays').onchange = () => saveSettings({ history_keep_days: +$('keepDays').value });
+        $('ledDefaults').onclick = async () => {
+            if (!confirm('Restore the default LED signals?')) return;
+            if (await saveSettings({ led_signals: conf.leds.defaults }, 'Default LED signals restored.')) renderSettings()
+        };
+        $('allDefaults').onclick = async () => {
+            if (!confirm('Reset all settings to their defaults? Recordings and learning are not affected.')) return;
+            try { const r = await api('/api/settings/defaults', {}); conf.settings = r.settings; renderSettings(); setNote('All settings reset to defaults.') }
+            catch (e) { setNote(e.message) }
+        };
+
         async function init() {
             try {
                 const d = await api('/api/status'); ready = !!d.model_ready;
@@ -1270,6 +1655,7 @@
             } catch (e) { error(e.message); status('Disconnected') }
             sync(); history()
         }
+        ['entries', 'vocabList', 'matches', 'setBody'].forEach(id => { if ($(id)) dragScroll($(id)) });
         init();
     </script>
     <script>
@@ -1281,7 +1667,7 @@
                 let d;
                 try { d = await api('/api/status') } catch { return }
                 if (d.recording && !press && !btnRec) {
-                    btnRec = true; draft = null; error(); $('preview').pause();
+                    btnRec = true; draft = null; error(); stopReplay();
                     live(true); $('recordLabel').textContent = 'Recording… (button)';
                     status('Release the button to finish'); sync();
                 } else if (!d.recording && btnRec) {
@@ -1290,7 +1676,7 @@
                 }
                 if (!press && !busy) {
                     if (d.draft && d.draft.source === 'button' && (!draft || draft.recording_id !== d.draft.recording_id)) {
-                        draft = d.draft; $('preview').src = d.draft.audio_url; status('Recording ready'); sync();
+                        draft = d.draft; status('Recording ready'); sync();
                     } else if (!d.draft && draft) {
                         draft = null; sync();  // processed by button or cancelled with STOP
                     }

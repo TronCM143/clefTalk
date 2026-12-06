@@ -2,8 +2,12 @@
 
 Used by main.py /api/speak on Linux and by the GPIO buttons.
 
-speak_text() is synchronous so both the web route and the GPIO buttons can use it;
-stop_speaking() interrupts playback (STOP button).
+speak_text() / play_file() are synchronous so the web routes and the GPIO buttons
+can use them; stop_speaking() interrupts either (STOP button).
+
+Playback goes to the ALSA "default" device. On the Pi, ~/.asoundrc (deploy/asoundrc)
+makes that a shared (dmix) voiceHAT speaker, so speech, replays and recording never
+block each other with "Device or resource busy".
 """
 from __future__ import annotations
 
@@ -21,12 +25,14 @@ import numpy as np
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+import status_leds
+
 router = APIRouter()
 ROOT = Path(__file__).resolve().parent
 MODEL = Path(os.environ.get("CLEF_TTS_MODEL", str(ROOT / "translator" / "en_US-lessac-medium.onnx")))
 CONFIG = MODEL.with_suffix(".onnx.json")
 CACHE = MODEL.parent / "cache"
-PLAYBACK_DEVICE = os.getenv("CLEF_PLAYBACK_DEVICE", "plughw:2,0")  # voiceHAT speaker
+PLAYBACK_DEVICE = os.getenv("CLEF_PLAYBACK_DEVICE", "default")  # shared voiceHAT speaker (deploy/asoundrc)
 VOLUME_FILE = Path(os.environ.get("CLEF_DATA_DIR", str(ROOT / "data"))) / "volume.json"
 VOLUME_STEP = 10
 
@@ -97,7 +103,7 @@ def _scaled_copy(source: Path, destination: Path, volume: int) -> None:
         params = reader.getparams()
         frames = reader.readframes(reader.getnframes())
     if params.sampwidth != 2:
-        raise SpeechError("Unexpected Piper audio format")
+        raise SpeechError("Unexpected audio format (16-bit WAV expected)")
     gain = (volume / 100.0) ** 2  # perceptual curve: small steps near the bottom
     samples = np.frombuffer(frames, dtype=np.int16).astype(np.float32) * gain
     with wave.open(str(destination), "wb") as writer:
@@ -107,40 +113,60 @@ def _scaled_copy(source: Path, destination: Path, volume: int) -> None:
 
 def speak_text(text: str) -> bool:
     """Synthesize and play text. Returns False if interrupted by stop_speaking()."""
-    global _player, _stopped
+    global _stopped
     text = text.strip()
     if not text:
         raise SpeechError("No text to speak.")
     with _speak_lock:
         _stopped = False
-        wav = _synthesize(text)
-        with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
-            scaled = Path(tmp) / "play.wav"
-            _scaled_copy(wav, scaled, _volume)
-            with _state_lock:
-                if _stopped:
-                    return False
-                try:
-                    _player = subprocess.Popen(
-                        ["aplay", "-q", "-D", PLAYBACK_DEVICE, str(scaled)],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                    )
-                except OSError as exc:
-                    raise SpeechError(f"Cannot start aplay: {exc}") from exc
-            player = _player
-            try:
-                _, err = player.communicate(timeout=60)
-            except subprocess.TimeoutExpired:
-                player.kill()
-                player.communicate()
-                raise SpeechError("Speech playback timed out.")
-            finally:
-                with _state_lock:
-                    _player = None
+        return _play(_synthesize(text))
+
+
+def play_file(path: Path) -> bool:
+    """Play a recorded WAV on the device speaker at the current volume.
+    Returns False if interrupted by stop_speaking()."""
+    global _stopped
+    path = Path(path)
+    if not path.is_file():
+        raise SpeechError("Recording file is missing.")
+    with _speak_lock:
+        _stopped = False
+        return _play(path)
+
+
+def _play(wav: Path) -> bool:
+    """Play wav (scaled to the current volume); caller holds _speak_lock."""
+    global _player
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        scaled = Path(tmp) / "play.wav"
+        _scaled_copy(wav, scaled, _volume)
+        with _state_lock:
             if _stopped:
                 return False
-            if player.returncode:
-                raise SpeechError("Audio playback failed: " + err.decode(errors="replace")[-300:])
+            try:
+                _player = subprocess.Popen(
+                    ["aplay", "-q", "-D", PLAYBACK_DEVICE, str(scaled)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                )
+            except OSError as exc:
+                raise SpeechError(f"Cannot start aplay: {exc}") from exc
+        player = _player
+        led = status_leds.speaking()
+        try:
+            _, err = player.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            player.kill()
+            player.communicate()
+            raise SpeechError("Speech playback timed out.")
+        finally:
+            with _state_lock:
+                _player = None
+            status_leds.done(led)
+        if _stopped:
+            return False
+        if player.returncode:
+            raise SpeechError("Audio playback failed: " + err.decode(errors="replace")[-300:])
     return True
 
 

@@ -1,0 +1,17 @@
+# GPIO 17 power switch -> starts/stops cleftalk.service.
+# Install:  sudo cp deploy/switch_controller.py /opt/
+#           sudo cp deploy/switch-controller.service /etc/systemd/system/
+#           sudo systemctl daemon-reload && sudo systemctl enable --now switch-controller.service
+[Unit]
+Description=ClefTalk Physical Switch Controller
+After=local-fs.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/python3 /opt/switch_controller.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

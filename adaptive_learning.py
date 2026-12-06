@@ -85,6 +85,7 @@ class AdaptiveEngine:
         self._stop = threading.Event()
         self._thread = None
         self._job = None
+        self.augment_enabled = True           # Vocabulary > Settings > "Create practice variants while idle"
         self.last_activity = time.monotonic()
 
     # ---------------- model ----------------
@@ -215,6 +216,27 @@ class AdaptiveEngine:
         self.memory.delete_example(example_id)
         self._vocab_changed()
 
+    # ---------------- resets (Vocabulary > Settings) ----------------
+    def reset_learning(self):
+        """Forget learned recordings, variants and accuracy log; keeps vocabulary and history audio."""
+        self.touch()
+        self._job = None
+        result = self.memory.clear_learning()
+        self._vocab_changed()
+        return result
+
+    def reset_vocabulary(self):
+        self.touch()
+        self._job = None
+        result = self.memory.reset_vocabulary()
+        self._vocab_changed()
+        return result
+
+    def rebuild_variants(self):
+        self.touch()
+        self._job = None
+        return self.memory.clear_augmented()
+
     def stats(self):
         s = self.memory.stats(self.recognizer.fingerprint)
         outcomes = s.pop("outcomes")
@@ -253,7 +275,7 @@ class AdaptiveEngine:
             worked = False
             try:
                 if self._recognizer is not None and self._idle():
-                    worked = self._reembed_one() or self._augment_step()
+                    worked = self._reembed_one() or (self.augment_enabled and self._augment_step())
                     if not worked and time.monotonic() - last_sweep > 600:
                         self.memory.sweep_orphans()
                         last_sweep = time.monotonic()
